@@ -517,3 +517,7 @@ mark.hl { background: color-mix(in srgb, var(--yellow) 58%, transparent); color:
 .nav-signout { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 22px; margin: 0 4px; border: 1px solid var(--border); border-radius: var(--r); background: var(--card); box-shadow: var(--shadow-1); color: var(--ink); font-size: 16px; font-weight: 600; text-decoration: none; transition: border-color .15s; }
 .nav-signout:hover { border-color: var(--line-strong); color: var(--ink); }
 .nav-signout.hidden { display: none; }
+
+/* Sign out: no box, just clear bold text */
+.nav-signout { border: 0; background: none; box-shadow: none; padding: 10px 14px; color: var(--ink); }
+.nav-signout:hover { background: var(--accent-soft); border-radius: 10px; }
