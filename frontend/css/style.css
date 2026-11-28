@@ -506,3 +506,14 @@ mark.hl { background: color-mix(in srgb, var(--yellow) 58%, transparent); color:
   .logo .mark { width: 24px; height: 24px; }
   .logo .mark i:first-child { border-radius: 12px 3px 3px 3px; }
 }
+
+/* Header nav: bigger, darker and easier to read (was 15px in a faded grey; Write / Sign in were 14px) */
+.site-nav { gap: 8px; }
+.nav-link { padding: 10px 16px; font-size: 17px; font-weight: 600; color: var(--ink); }
+.site-nav .app-btn.sm { min-height: 44px; padding: 8px 22px; font-size: 16px; }
+.nav-signout { font-size: 16px; font-weight: 600; }
+
+/* Sign out: same look and size as the Sign in button (was a small thin text link) */
+.nav-signout { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 22px; margin: 0 4px; border: 1px solid var(--border); border-radius: var(--r); background: var(--card); box-shadow: var(--shadow-1); color: var(--ink); font-size: 16px; font-weight: 600; text-decoration: none; transition: border-color .15s; }
+.nav-signout:hover { border-color: var(--line-strong); color: var(--ink); }
+.nav-signout.hidden { display: none; }
