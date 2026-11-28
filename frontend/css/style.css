@@ -521,3 +521,8 @@ mark.hl { background: color-mix(in srgb, var(--yellow) 58%, transparent); color:
 /* Sign out: no box, just clear bold text */
 .nav-signout { border: 0; background: none; box-shadow: none; padding: 10px 14px; color: var(--ink); }
 .nav-signout:hover { background: var(--accent-soft); border-radius: 10px; }
+
+/* bookmark + finished controls */
+.read-state.saved { color: #a16207; }
+html[data-theme="dark"] .read-state.saved { color: var(--yellow); }
+.article-tools .app-btn[aria-pressed="true"] { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }

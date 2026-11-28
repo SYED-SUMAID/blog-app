@@ -299,7 +299,9 @@
       const when = isNaN(d) ? "" : d.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
       const cat = esc(categoryOf(blog));
       const rec = reading.progress[String(id)], pct = rec ? Math.round(rec.p * 100) : 0;
-      const readState = rec && rec.done ? '<span class="read-state done">Finished</span>' : pct >= 3 ? `<span class="read-state">${pct}% read</span>` : "";
+      const readState = rec && rec.done ? '<span class="read-state done">Finished</span>'
+        : rec && rec.saved ? `<span class="read-state saved">Bookmarked${pct >= 3 ? ` \u00b7 ${pct}%` : ""}</span>`
+        : pct >= 3 ? `<span class="read-state">${pct}% read</span>` : "";
       const readBar = pct >= 3 && !rec.done ? `<div class="card-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>` : "";
       // Cover image: the backend can send image_url / cover_image / image / thumbnail.
       const src = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
@@ -690,7 +692,7 @@
   // So opening a story, or flicking to the bottom, gives almost nothing. Finished = 90% of both.
   const READ_DONE_AT = 0.9, READ_SPEED = 0.5, READ_FLOOR_S = 15, IDLE_MS = 30000; // needs half the estimated reading time (people skim), at least 15s; idle or hidden-tab time is not counted
   const FLAME = '<svg class="flame" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 3.4 4.8 5.4 4.8 10.2A4.8 4.8 0 0 1 12 17a4.8 4.8 0 0 1-4.8-4.8c0-1.9.9-3.3 1.9-4.3.1 1.6.8 2.5 1.8 2.8C10.4 8 10.6 5 12 2zm0 17.5c2.4 0 4.4-1.2 5.2-3.2.4 2-.9 5.7-5.2 5.7s-5.6-3.7-5.2-5.7c.8 2 2.8 3.2 5.2 3.2z"/></svg>';
-  let trackOn = false, bestP = 0, resumeP = 0, openedAt = 0, activeMs = 0, lastTick = 0, lastActive = 0, needS = 15, bodyText = "", saveTimer = 0, finishTimer = 0, selTimer = 0, ticking = false;
+  let lastSaved = 0, trackOn = false, bestP = 0, resumeP = 0, openedAt = 0, activeMs = 0, lastTick = 0, lastActive = 0, needS = 15, bodyText = "", saveTimer = 0, finishTimer = 0, selTimer = 0, ticking = false;
   let pending = null, activeMark = -1;
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const calmMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -758,12 +760,23 @@
   }
   function finishStory(rec) {
     const k = dayKey(), firstToday = !reading.days.includes(k);
-    rec.done = true; rec.p = 1; bestP = 1;
+    rec.done = true; rec.p = 1; bestP = 1; rec.saved = false;
     if (firstToday) reading.days = [...reading.days, k].slice(-400);
     saveReading();
     const { n } = streakInfo();
     showToast(firstToday ? (n > 1 ? `Story finished. ${n} days in a row.` : "Story finished. Streak started \u2014 come back tomorrow.") : "Story finished.");
-    renderStreak();
+    renderStreak(); syncReadButtons();
+  }
+  const recFor = (id) => reading.progress[id] || (reading.progress[id] = { p: 0, done: false, at: 0, t: 0, pos: 0, saved: false });
+  function syncReadButtons() {
+    if (!currentBlog) return;
+    const rec = recFor(String(blogId(currentBlog)));
+    const fin = $("finishBtn"), bm = $("bookmarkBtn");
+    fin.textContent = rec.done ? "\u2713 Finished \u00b7 Undo" : "Mark as finished";
+    fin.setAttribute("aria-pressed", String(!!rec.done));
+    bm.textContent = rec.saved ? "\u2713 Bookmarked" : "Bookmark";
+    bm.setAttribute("aria-pressed", String(!!rec.saved));
+    bm.classList.toggle("hidden", !!rec.done); // a bookmark only lasts until you finish
   }
   function trackReading() {
     if (!trackOn || !currentBlog || $("articlePage").classList.contains("hidden")) return;
@@ -774,19 +787,23 @@
     const p = Math.min(cur, activeMs / 1000 / needS);
     if (p > bestP) bestP = p;
     const id = String(blogId(currentBlog));
-    const rec = reading.progress[id] || (reading.progress[id] = { p: 0, done: false, at: 0 });
+    const rec = recFor(id);
+    rec.t = activeMs; rec.pos = cur; // time is cumulative across visits; pos is where you are now (for Resume)
+    if (now - lastSaved > 5000) { lastSaved = now; queueSave(); }
     if (bestP > rec.p && !rec.done) { rec.p = bestP; rec.at = Date.now(); queueSave(); }
     if (!rec.done && rec.p >= READ_DONE_AT) finishStory(rec);
     paintProgress(rec, cur);
   }
   function beginReading(blog, text) {
-    bodyText = text; openedAt = lastTick = lastActive = Date.now(); activeMs = 0;
+    bodyText = text; openedAt = lastTick = lastActive = Date.now();
+    activeMs = (reading.progress[String(blogId(blog))] || {}).t || 0; // time already spent on this story in earlier visits counts
     needS = Math.max(READ_FLOOR_S, text.trim().split(/\s+/).filter(Boolean).length / 220 * 60 * READ_SPEED);
     const id = String(blogId(blog)), rec = reading.progress[id];
     reading.marks[id] = (reading.marks[id] || []).filter(([s, e]) => s < e && e <= text.length);
     bestP = rec ? rec.p : 0;
-    resumeP = rec && !rec.done ? rec.p : 0;
+    resumeP = rec && !rec.done ? (rec.pos >= 0.05 ? rec.pos : rec.p) : 0; // where you were last, not the furthest point reached
     paintBody();
+    syncReadButtons();
     const rb = $("resumeBtn");
     if (resumeP >= 0.05 && resumeP < READ_DONE_AT) { rb.textContent = `Resume where you left off \u00b7 ${Math.round(resumeP * 100)}%`; rb.classList.remove("hidden"); }
     else rb.classList.add("hidden");
@@ -809,8 +826,22 @@
   }
   $("resumeBtn").addEventListener("click", () => {
     const r = $("articleContent").getBoundingClientRect();
-    window.scrollTo({ top: Math.max(0, window.scrollY + r.top + resumeP * r.height - window.innerHeight * 0.75), behavior: calmMotion() ? "auto" : "smooth" });
+    window.scrollTo({ top: Math.max(0, window.scrollY + r.top + resumeP * r.height - window.innerHeight * 0.65), behavior: calmMotion() ? "auto" : "smooth" });
     $("resumeBtn").classList.add("hidden");
+  });
+  $("finishBtn").addEventListener("click", () => {
+    if (!currentBlog) return;
+    const rec = recFor(String(blogId(currentBlog)));
+    if (rec.done) { rec.done = false; rec.p = Math.min(rec.p, 0.89); bestP = rec.p; saveReading(); showToast("Marked as not finished."); }
+    else finishStory(rec); // manual finish counts for the streak too
+    syncReadButtons(); paintProgress(rec, readFraction()); renderStreak();
+  });
+  $("bookmarkBtn").addEventListener("click", () => {
+    if (!currentBlog) return;
+    const rec = recFor(String(blogId(currentBlog)));
+    rec.saved = !rec.saved; rec.pos = readFraction(); saveReading();
+    showToast(rec.saved ? "Bookmarked. It clears itself when you finish the story." : "Bookmark removed.");
+    syncReadButtons();
   });
   const onScrollOrResize = () => {
     if (!trackOn) return;
