@@ -41,6 +41,7 @@
 </g>
 </svg></button>
 </div>
+<div class="read-progress" id="readProgress" hidden aria-hidden="true"><i></i></div>
 </header>
 
 <div class="side-backdrop" id="sideBackdrop" hidden=""></div>
@@ -54,7 +55,7 @@
 <main id="content">
 <section class="hero" aria-labelledby="heroTitle">
 <div class="wrap hero-inner">
-<h1 id="heroTitle"><span>Stories</span><span>worth your</span><span>time.</span></h1>
+<h1 id="heroTitle"><span>Stories</span> <span>worth your</span> <span>time.</span></h1>
 <div class="hero-foot">
 <p class="lede">Read thoughtful posts from writers who care about clear ideas, and share your own. A small community with no noise and no rush.</p>
 <div class="hero-search">
@@ -84,7 +85,7 @@
 <aside class="rail rail-left" aria-label="Topics"><p class="rail-title">Topics</p><div class="rail-topics" id="railTopics" role="group" aria-label="Filter by topic"></div></aside>
 <div class="feed">
 <button class="back-link" id="backToHome" type="button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Home</button>
-<div class="head"><h2 id="storiesTitle">Latest stories</h2><p class="sub">Fresh writing from the Journal community. Read, respond, and share your own perspective.</p></div>
+<div class="head"><h2 id="storiesTitle">Latest stories</h2><p class="sub">Fresh writing from the Journal community. Read, respond, and share your own perspective.</p><div class="streak" id="streakChip" hidden></div></div>
 <form class="search blogs-search" id="blogSearch" role="search"><input aria-label="Search stories" id="blogQuery" placeholder="Search stories and writers" type="search"/><button type="submit">Search</button></form>
 <div class="bar2"><div aria-label="Filter by topic" class="chips" id="chips" role="group"></div><span id="count" role="status"></span></div>
 <div class="grid" id="grid"></div>
@@ -124,8 +125,9 @@
 <p class="article-kicker">Story</p>
 <h1 class="article-title" id="articleTitle">Loading story…</h1>
 <p class="article-byline" id="articleMeta"></p>
+<button class="resume hidden" id="resumeBtn" type="button"></button>
 <div class="article-body" id="articleContent"></div>
-<div class="article-tools">
+<div class="article-tools"><span class="hl-count" id="hlCount"></span>
 <button class="app-btn secondary sm" id="likeButton" type="button">♡ Like</button>
 <button class="app-btn secondary sm" id="followButton" type="button">Follow author</button>
 <button class="app-btn secondary sm hidden" id="editButton" type="button">Edit story</button>
@@ -168,6 +170,8 @@
 <div class="modal-switch"><span id="switchText">New to Journal?</span> <button id="switchAuth" type="button">Create an account</button></div>
 </div>
 </div>
+<div class="read-pill hidden" id="readPill" role="status" aria-live="off"><span class="rp-ring"></span><span id="rpPct">0% read</span><span id="rpLeft"></span></div>
+<div class="hl-bar hidden" id="hlBar"><button type="button" id="hlAdd">Mark line</button><button type="button" id="hlRemove" class="hidden">Remove mark</button></div>
 <div aria-live="polite" class="app-toast" id="appToast" role="status"></div>
 
 <footer class="site-footer" aria-labelledby="sfTitle">

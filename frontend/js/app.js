@@ -22,6 +22,7 @@
   let likedBlogs = new Set();
   let followedUsers = new Set();
   let toastTimer = null;
+  let reading = { v: 2, progress: {}, days: [], marks: {} };
 
   function esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -134,6 +135,7 @@
     store.del("access_token");
     likedBlogs.clear();
     followedUsers.clear();
+    loadReading();
   }
   function stateKey(prefix) {
     return `${prefix}_${currentUser?.id ?? currentUser?.username ?? "guest"}`;
@@ -143,6 +145,7 @@
       likedBlogs = new Set(JSON.parse(store.get(stateKey("journal_likes")) || "[]").map(String));
       followedUsers = new Set(JSON.parse(store.get(stateKey("journal_follows")) || "[]").map(String));
     } catch { likedBlogs = new Set(); followedUsers = new Set(); }
+    loadReading();
   }
   function saveLocalActionState() {
     if (!currentUser) return;
@@ -184,6 +187,7 @@
 
   function showStories({ query = "", focus = false, navigate = true } = {}) {
     const fromArticle = !$("articlePage").classList.contains("hidden");
+    stopReading();
     if (!document.body.classList.contains("stories-page")) {
       document.body.classList.add("stories-page");
       if (navigate) history.pushState({ journalPage: "stories" }, "", "#stories");
@@ -199,6 +203,7 @@
     if (focus) setTimeout(() => $("blogQuery").focus(), 150);
   }
   function showHome({ navigate = true } = {}) {
+    stopReading();
     document.body.classList.remove("stories-page");
     $("articlePage").classList.add("hidden");
     $("editorPanel").classList.add("hidden");
@@ -219,7 +224,8 @@
     try {
       const first = await fetchBatch(null);
       if (ticket !== feedTicket) return;
-      blogs = first;
+      seenIds = new Set(first.map(b => Number(blogId(b))));
+      blogs = first.filter(matches);
       nextCursor = first.length ? Number(blogId(first[first.length - 1])) : null;
       feedDone = first.length < BATCH;
       renderBlogs();
@@ -233,7 +239,7 @@
   }
   const BATCH = 8; // stories per request (cursor paging)
   let nextCursor = null, feedDone = false, feedLoading = false, feedError = false;
-  let shownCount = 0, feedKey = "", feedTicket = 0, listScroll = 0;
+  let shownCount = 0, feedKey = "", feedTicket = 0, listScroll = 0, seenIds = new Set();
   const COVER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg>';
   const SKELETON = '<div class="skel" aria-hidden="true"><i></i><i></i><i></i><i class="s"></i></div>';
   function renderWriters() {
@@ -250,7 +256,7 @@
     const grid = $("grid");
     // The filter bar always lists every category so it stays stable once the backend supplies them.
     const present = CATEGORIES;
-    const filtered = blogs; // search and topic filters are applied by the API (see fetchBatch)
+    const filtered = blogs.filter(matches); // filtering is also done here, so a topic switch never flashes the old list
     $("chips").innerHTML = ["All", ...present].map(category =>
       `<button class="chip" type="button" data-filter="${category}" aria-pressed="${activeFilter === category}">${category}</button>`
     ).join("");
@@ -258,10 +264,18 @@
       `<button class="rail-link" type="button" data-filter="${category}" aria-pressed="${activeFilter === category}">${category}</button>`
     ).join("");
     renderWriters();
+    renderStreak();
     $("count").textContent = feedDone && filtered.length ? `${filtered.length} ${filtered.length === 1 ? "story" : "stories"}` : "";
     const key = `${activeFilter}|${searchTerm}`;
     const keyChanged = key !== feedKey;
     if (keyChanged) feedKey = key;
+    if (!filtered.length && !feedDone && !feedError) { // nothing matched in the batches so far, keep paging instead of showing "0 stories"
+      grid.innerHTML = SKELETON.repeat(3);
+      shownCount = 0;
+      syncFeedEnd();
+      loadMore();
+      return;
+    }
     if (!filtered.length) {
       grid.innerHTML = (searchTerm || activeFilter !== "All")
         ? `<p class="none">${searchTerm ? `No stories match \u201c${esc(searchTerm)}\u201d${activeFilter === "All" ? "" : ` in ${esc(activeFilter)}`}. Try another word.` : `No ${esc(activeFilter)} stories yet.`}</p>`
@@ -284,6 +298,9 @@
       const d = new Date(blog.created_at || blog.published_at || blog.date || "");
       const when = isNaN(d) ? "" : d.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
       const cat = esc(categoryOf(blog));
+      const rec = reading.progress[String(id)], pct = rec ? Math.round(rec.p * 100) : 0;
+      const readState = rec && rec.done ? '<span class="read-state done">Finished</span>' : pct >= 3 ? `<span class="read-state">${pct}% read</span>` : "";
+      const readBar = pct >= 3 && !rec.done ? `<div class="card-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>` : "";
       // Cover image: the backend can send image_url / cover_image / image / thumbnail.
       const src = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
       const media = src
@@ -294,7 +311,7 @@
           <div class="card-author"><span class="av" aria-hidden="true">${initial}</span><b>${author}</b>${when ? `<small>${when}</small>` : ""}</div>
           <h3><button class="lnk" type="button" data-open-blog="${id}">${title}</button></h3>
           <p>${excerpt}</p>
-          <div class="card-foot"><span class="tagc">${cat}</span><span>${minutes} min read</span></div>
+          <div class="card-foot"><span class="tagc">${cat}</span><span>${minutes} min read</span>${readState}</div>${readBar}
         </div>${media}
       </article>`;
     };
@@ -308,6 +325,15 @@
     maybeLoadMore();
   }
   // ---- Endless feed: cursor paging (each request asks for stories older than the last one we have) ----
+  // Filtering happens twice on purpose: the API receives the filter (so a real backend can page efficiently) and the
+  // client re-checks every story, so topics and search still work when the API ignores those parameters (dummy data).
+  function matches(blog) {
+    if (activeFilter !== "All" && categoryOf(blog) !== activeFilter) return false;
+    const terms = searchTerm.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return true;
+    const hay = `${plain(blog.title)} ${storyText(blog)} ${authorName(blog)}`.toLowerCase();
+    return terms.every(t => hay.includes(t));
+  }
   async function fetchBatch(cursor) {
     const q = new URLSearchParams({ limit: String(BATCH) });
     if (cursor) q.set("cursor", String(cursor));
@@ -336,10 +362,11 @@
     try {
       const batch = await fetchBatch(nextCursor);
       if (ticket !== feedTicket) return;
-      const have = new Set(blogs.map(b => Number(blogId(b))));
-      blogs = blogs.concat(batch.filter(b => !have.has(Number(blogId(b)))));
+      const fresh = batch.filter(b => !seenIds.has(Number(blogId(b))));
+      fresh.forEach(b => seenIds.add(Number(blogId(b))));
+      blogs = blogs.concat(fresh.filter(matches));
       if (batch.length) nextCursor = Number(blogId(batch[batch.length - 1]));
-      feedDone = batch.length < BATCH;
+      feedDone = batch.length < BATCH || !fresh.length; // an API that ignores the cursor would otherwise loop forever
       feedLoading = false;
       renderBlogs({ append: true });
     } catch {
@@ -444,6 +471,7 @@
     $("publishButton").textContent = editing ? "Save changes" : "Publish story";
   }
   function openEditStory() {
+    stopReading();
     if (!currentBlog) return;
     editingId = blogId(currentBlog);
     $("editorCategory").value = categoryOf(currentBlog);
@@ -486,7 +514,7 @@
       if (editingId !== null) {
         await api(`/blog/${editingId}`, {
           method: "PATCH",
-          body: JSON.stringify({ title, content, category })
+          body: JSON.stringify({ title, content: `[[category:${category}]]\n\n${content}`, category }) // marker on edit too, or the category is lost when the backend has no category field
         });
       } else {
         await api("/blog", {
@@ -512,6 +540,7 @@
   }
 
   async function openArticle(id) {
+    stopReading();
     if (!$("latest-stories").hidden) listScroll = window.scrollY;
     $("articlePage").classList.remove("hidden");
     $("latest-stories").hidden = true;
@@ -523,7 +552,7 @@
     $("articleMeta").textContent = "";
     $("articleCover").hidden = true;
     $("commentsList").textContent = "Loading conversation…";
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "auto" }); // instant: a smooth scroll still running would be counted as reading progress
     try {
       const blog = await api(`/blog/${id}`);
       currentBlog = blog;
@@ -533,7 +562,7 @@
       const cover = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
       $("articleCoverImg").onerror = () => { $("articleCover").hidden = true; };
       $("articleCoverImg").src = cover; $("articleCover").hidden = !cover;
-      $("articleContent").textContent = withoutTitle(plain(storyText(blog)), shownTitle);
+      beginReading(blog, withoutTitle(plain(storyText(blog)), shownTitle));
       $("articleMeta").textContent = `By ${authorName(blog) || "Journal member"}`;
       const ownStory = currentUser && String(userId(currentUser)) === String(blog.author_id);
       $("deleteButton").classList.toggle("hidden", !ownStory);
@@ -655,6 +684,213 @@
       showStories({ query: searchTerm });
     } catch (error) { showToast(error.message); }
   }
+
+  // ---- Reading: progress, streak and marked lines. Kept on this device, per account (guests share one bucket). ----
+  // Progress = the smaller of (a) how far you have scrolled and (b) how much of a realistic reading time you have actually spent here.
+  // So opening a story, or flicking to the bottom, gives almost nothing. Finished = 90% of both.
+  const READ_DONE_AT = 0.9, READ_SPEED = 0.5, READ_FLOOR_S = 15, IDLE_MS = 30000; // needs half the estimated reading time (people skim), at least 15s; idle or hidden-tab time is not counted
+  const FLAME = '<svg class="flame" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 3.4 4.8 5.4 4.8 10.2A4.8 4.8 0 0 1 12 17a4.8 4.8 0 0 1-4.8-4.8c0-1.9.9-3.3 1.9-4.3.1 1.6.8 2.5 1.8 2.8C10.4 8 10.6 5 12 2zm0 17.5c2.4 0 4.4-1.2 5.2-3.2.4 2-.9 5.7-5.2 5.7s-5.6-3.7-5.2-5.7c.8 2 2.8 3.2 5.2 3.2z"/></svg>';
+  let trackOn = false, bestP = 0, resumeP = 0, openedAt = 0, activeMs = 0, lastTick = 0, lastActive = 0, needS = 15, bodyText = "", saveTimer = 0, finishTimer = 0, selTimer = 0, ticking = false;
+  let pending = null, activeMark = -1;
+  const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const calmMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function loadReading() {
+    try {
+      const r = JSON.parse(store.get(stateKey("journal_reading")) || "{}");
+      const ok = r.v === 2; // v1 counted anything visible on screen as read; that history was wrong, so it is dropped once (marked lines are kept)
+      reading = { v: 2, progress: ok ? r.progress || {} : {}, days: ok && Array.isArray(r.days) ? r.days : [], marks: r.marks || {} };
+    } catch { reading = { v: 2, progress: {}, days: [], marks: {} }; }
+  }
+  function saveReading() { store.set(stateKey("journal_reading"), JSON.stringify(reading)); }
+  function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveReading, 500); }
+
+  // Streak = consecutive days with at least one finished story. Today not read yet? The streak is still alive until midnight.
+  function streakInfo() {
+    const set = new Set(reading.days), d = new Date();
+    const today = set.has(dayKey(d));
+    if (!today) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (set.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+    return { n, today };
+  }
+  function renderStreak() {
+    const el = $("streakChip");
+    if (!el) return;
+    const { n, today } = streakInfo();
+    const finished = Object.values(reading.progress).filter(r => r.done).length;
+    if (!n && !finished) { el.innerHTML = `${FLAME}<span class="st-text">Finish a story to start your reading streak.</span>`; el.hidden = false; return; }
+    let dots = "";
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      dots += `<i class="${reading.days.includes(dayKey(d)) ? "on" : ""}${i === 0 ? " now" : ""}" title="${d.toLocaleDateString("en", { weekday: "long" })}"></i>`;
+    }
+    const label = n ? `${n}-day streak` : "No streak yet";
+    el.innerHTML = `${FLAME}<span class="st-text"><b>${label}</b>${today ? "" : " \u00b7 finish a story today to keep it going"}</span><span class="st-dots" aria-hidden="true">${dots}</span><span class="st-text">${finished} finished</span>`;
+    el.hidden = false;
+  }
+
+  // Article body: plain text with marked ranges wrapped in <mark>. Offsets are character positions in bodyText.
+  function paintBody() {
+    const id = String(blogId(currentBlog)), marks = reading.marks[id] || [];
+    let html = "", pos = 0;
+    marks.forEach(([s, e], i) => {
+      if (s > pos) html += bidi(esc(bodyText.slice(pos, s)));
+      html += `<mark class="hl" data-i="${i}">${bidi(esc(bodyText.slice(s, e)))}</mark>`;
+      pos = e;
+    });
+    $("articleContent").innerHTML = html + bidi(esc(bodyText.slice(pos)));
+    const n = marks.length;
+    $("hlCount").textContent = n ? `${n} marked ${n === 1 ? "line" : "lines"}` : "Select any line in the story to mark it.";
+  }
+  function readFraction() {
+    const r = $("articleContent").getBoundingClientRect();
+    return r.height ? Math.max(0, Math.min(1, (window.innerHeight * 0.65 - r.top) / r.height)) : 0; // a "reading line" 65% down the screen
+  }
+  function paintProgress(rec, cur) {
+    const pct = Math.round((rec.done ? 1 : bestP) * 100);
+    const words = bodyText.trim().split(/\s+/).filter(Boolean).length;
+    const left = Math.max(0, Math.ceil(words / 220 * (1 - bestP)));
+    $("readProgress").firstElementChild.style.transform = `scaleX(${cur})`;
+    $("readPill").style.setProperty("--p", pct);
+    $("rpPct").textContent = rec.done ? "Finished" : `${pct}% read`;
+    $("rpLeft").textContent = rec.done ? "" : left ? `${left} min left` : "Almost done";
+    $("readPill").classList.toggle("done", !!rec.done);
+  }
+  function finishStory(rec) {
+    const k = dayKey(), firstToday = !reading.days.includes(k);
+    rec.done = true; rec.p = 1; bestP = 1;
+    if (firstToday) reading.days = [...reading.days, k].slice(-400);
+    saveReading();
+    const { n } = streakInfo();
+    showToast(firstToday ? (n > 1 ? `Story finished. ${n} days in a row.` : "Story finished. Streak started \u2014 come back tomorrow.") : "Story finished.");
+    renderStreak();
+  }
+  function trackReading() {
+    if (!trackOn || !currentBlog || $("articlePage").classList.contains("hidden")) return;
+    const now = Date.now();
+    if (document.visibilityState === "visible" && now - lastActive < IDLE_MS) activeMs += Math.min(now - lastTick, 2000);
+    lastTick = now;
+    const cur = readFraction();
+    const p = Math.min(cur, activeMs / 1000 / needS);
+    if (p > bestP) bestP = p;
+    const id = String(blogId(currentBlog));
+    const rec = reading.progress[id] || (reading.progress[id] = { p: 0, done: false, at: 0 });
+    if (bestP > rec.p && !rec.done) { rec.p = bestP; rec.at = Date.now(); queueSave(); }
+    if (!rec.done && rec.p >= READ_DONE_AT) finishStory(rec);
+    paintProgress(rec, cur);
+  }
+  function beginReading(blog, text) {
+    bodyText = text; openedAt = lastTick = lastActive = Date.now(); activeMs = 0;
+    needS = Math.max(READ_FLOOR_S, text.trim().split(/\s+/).filter(Boolean).length / 220 * 60 * READ_SPEED);
+    const id = String(blogId(blog)), rec = reading.progress[id];
+    reading.marks[id] = (reading.marks[id] || []).filter(([s, e]) => s < e && e <= text.length);
+    bestP = rec ? rec.p : 0;
+    resumeP = rec && !rec.done ? rec.p : 0;
+    paintBody();
+    const rb = $("resumeBtn");
+    if (resumeP >= 0.05 && resumeP < READ_DONE_AT) { rb.textContent = `Resume where you left off \u00b7 ${Math.round(resumeP * 100)}%`; rb.classList.remove("hidden"); }
+    else rb.classList.add("hidden");
+    $("readPill").classList.remove("hidden");
+    $("readProgress").hidden = false;
+    trackOn = true;
+    clearInterval(finishTimer);
+    finishTimer = setInterval(trackReading, 1000); // time keeps counting while you read without scrolling
+    trackReading();
+  }
+  function stopReading() {
+    if (!trackOn) return;
+    trackReading();
+    trackOn = false;
+    clearInterval(finishTimer); clearTimeout(saveTimer);
+    saveReading();
+    $("readPill").classList.add("hidden");
+    $("readProgress").hidden = true;
+    hideBar();
+  }
+  $("resumeBtn").addEventListener("click", () => {
+    const r = $("articleContent").getBoundingClientRect();
+    window.scrollTo({ top: Math.max(0, window.scrollY + r.top + resumeP * r.height - window.innerHeight * 0.75), behavior: calmMotion() ? "auto" : "smooth" });
+    $("resumeBtn").classList.add("hidden");
+  });
+  const onScrollOrResize = () => {
+    if (!trackOn) return;
+    if (!$("hlBar").classList.contains("hidden")) hideBar();
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => { ticking = false; trackReading(); });
+  };
+  window.addEventListener("scroll", onScrollOrResize, { passive: true });
+  window.addEventListener("resize", onScrollOrResize);
+  ["scroll", "wheel", "pointermove", "pointerdown", "keydown", "touchstart"].forEach(t => window.addEventListener(t, () => { lastActive = Date.now(); }, { passive: true }));
+  window.addEventListener("pagehide", () => { if (trackOn) { trackReading(); saveReading(); } });
+
+  // Marking lines: select text in a story, tap "Mark line". Tap a marked line to remove it.
+  const hlBar = $("hlBar");
+  function hideBar() { hlBar.classList.add("hidden"); pending = null; activeMark = -1; }
+  function placeBar(rect) {
+    hlBar.classList.remove("hidden");
+    const w = hlBar.offsetWidth, h = hlBar.offsetHeight, touch = window.matchMedia("(pointer: coarse)").matches;
+    let top = touch ? rect.bottom + 14 : rect.top - h - 10; // on phones the system menu sits above the selection, so go below it
+    if (top < 76) top = rect.bottom + 12;
+    top = Math.min(top, window.innerHeight - h - 12);
+    hlBar.style.top = `${top}px`;
+    hlBar.style.left = `${Math.max(10, Math.min(window.innerWidth - w - 10, rect.left + rect.width / 2 - w / 2))}px`;
+  }
+  function offsetOf(body, node, off) {
+    const r = document.createRange();
+    r.selectNodeContents(body); r.setEnd(node, off);
+    return r.toString().length;
+  }
+  function onSelect() {
+    if (!trackOn) return;
+    const sel = window.getSelection(), body = $("articleContent");
+    if (!sel || sel.isCollapsed || !sel.rangeCount) { if (pending) hideBar(); return; }
+    const range = sel.getRangeAt(0);
+    if (!body.contains(range.startContainer) || !body.contains(range.endContainer)) { if (pending) hideBar(); return; }
+    let s = offsetOf(body, range.startContainer, range.startOffset), e = offsetOf(body, range.endContainer, range.endOffset);
+    const raw = bodyText.slice(s, e);
+    s += raw.length - raw.trimStart().length;
+    e = s + raw.trim().length;
+    if (e - s < 2) { hideBar(); return; }
+    pending = [s, e]; activeMark = -1;
+    $("hlAdd").classList.remove("hidden"); $("hlRemove").classList.add("hidden");
+    placeBar(range.getBoundingClientRect());
+  }
+  document.addEventListener("selectionchange", () => { clearTimeout(selTimer); selTimer = setTimeout(onSelect, 180); });
+  hlBar.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the text selected while the button is pressed
+  $("hlAdd").addEventListener("click", () => {
+    if (!pending || !currentBlog) return;
+    const id = String(blogId(currentBlog));
+    let [s, e] = pending;
+    const next = [];
+    (reading.marks[id] || []).forEach(([a, b]) => { if (b < s || a > e) next.push([a, b]); else { s = Math.min(s, a); e = Math.max(e, b); } }); // overlapping marks merge
+    next.push([s, e]); next.sort((x, y) => x[0] - y[0]);
+    reading.marks[id] = next; saveReading();
+    window.getSelection().removeAllRanges();
+    hideBar(); paintBody(); showToast("Line marked.");
+  });
+  $("hlRemove").addEventListener("click", () => {
+    if (activeMark < 0 || !currentBlog) return;
+    const id = String(blogId(currentBlog));
+    reading.marks[id].splice(activeMark, 1); saveReading();
+    hideBar(); paintBody(); showToast("Mark removed.");
+  });
+  $("articleContent").addEventListener("click", (e) => {
+    const m = e.target.closest("mark.hl"), sel = window.getSelection();
+    if (!m || (sel && !sel.isCollapsed)) return;
+    activeMark = Number(m.dataset.i); pending = null;
+    $("hlAdd").classList.add("hidden"); $("hlRemove").classList.remove("hidden");
+    placeBar(m.getBoundingClientRect());
+  });
+  document.addEventListener("click", (e) => { if (activeMark >= 0 && !e.target.closest("#hlBar, mark.hl")) hideBar(); });
+
+  // Spotlight on story cards (Kokonut UI style): a soft glow follows the pointer.
+  $("grid").addEventListener("pointermove", (e) => {
+    const c = e.target.closest(".card");
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    c.style.setProperty("--mx", `${e.clientX - r.left}px`); c.style.setProperty("--my", `${e.clientY - r.top}px`);
+  });
 
   // Event bindings
   $("navLatest").addEventListener("click", async () => { showStories(); await refreshBlogs(); });
@@ -856,6 +1092,7 @@
 
   // Initial session restoration. Blog content is fetched only when the stories
   // section is opened, so the artwork-led homepage stays exactly as designed.
+  loadReading();
   updateAuthForm();
   const initialStory = location.hash.match(/^#story-(.+)$/);
   if (location.hash === "#stories" || initialStory) showStories({ navigate: false });

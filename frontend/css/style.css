@@ -1,7 +1,7 @@
 /* Journal — one stylesheet, one token set, two themes.
-   Palette: yellow #ffd200, black #000, white #fff. Nothing else.
-   Light theme = white page, black type, yellow accents. Dark theme = black page, white type, yellow accents.
-   The home hero and header are always yellow (the brand moment); the footer is always black. */
+   Brand yellow #ffd200 plus a blue action colour. The refined layer further down overrides these base tokens.
+   Light and dark themes switch with data-theme. The footer is always black.
+   Reading features and all phone rules are at the very end so they win the cascade. */
 
 :root {
   --sans: 'DM Sans', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
@@ -429,3 +429,80 @@ body { -webkit-font-smoothing: antialiased; }
 /* footer: keeps the black brand close, with blue CTA */
 .site-footer { border-top: 0; }
 .site-footer__bar { border-top-color: rgba(255, 255, 255, .12); }
+
+/* =====================================================================
+   Reading features, Kokonut-style touches, and responsive rules.
+   Kept last on purpose: these must win the cascade over the refined layer above.
+   ===================================================================== */
+@keyframes shimmer { to { background-position: -150% 0; } }
+
+/* reading progress bar (sits on the header's bottom edge) */
+.read-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; pointer-events: none; }
+.read-progress i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, #1d4ed8, #6366f1, #ffd200); transition: transform .12s linear; }
+
+/* floating "% read" pill */
+.read-pill { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 35; display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 10px; border-radius: 999px; background: color-mix(in srgb, var(--card) 82%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border: 1px solid var(--border); box-shadow: var(--shadow-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.rp-ring { width: 24px; height: 24px; border-radius: 50%; background: conic-gradient(var(--blue) calc(var(--p, 0) * 1%), var(--border) 0); display: grid; place-items: center; transition: background .2s; }
+.rp-ring::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--card); }
+.read-pill #rpLeft { font-weight: 500; color: var(--faint); }
+.read-pill.done .rp-ring { background: #16a34a; }
+
+/* streak chip */
+.streak { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 20px; padding: 10px 18px; width: fit-content; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--card); box-shadow: var(--shadow-1); font-size: 14px; color: var(--ink-2); }
+.streak b { color: var(--ink); }
+.flame { width: 18px; height: 18px; flex: none; color: #f59e0b; }
+.st-dots { display: inline-flex; gap: 5px; }
+.st-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); opacity: .5; }
+.st-dots i.on { background: var(--yellow); opacity: 1; box-shadow: 0 0 8px rgba(255, 210, 0, .75); }
+.st-dots i.now { outline: 1.5px solid var(--ink-2); outline-offset: 2px; }
+
+/* card progress + pointer spotlight */
+.card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), var(--blue-soft), transparent 65%); opacity: 0; transition: opacity .25s; }
+.card:hover::after { opacity: 1; }
+.card-bar { height: 3px; margin-top: 12px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.card-bar i { display: block; height: 100%; background: linear-gradient(90deg, #1d4ed8, #6366f1); }
+.read-state { margin-left: auto; font-weight: 600; color: var(--blue); }
+.read-state.done { color: #16a34a; }
+
+/* resume chip (shimmer text) */
+.resume { display: inline-flex; margin-top: 14px; padding: 9px 18px; border: 0; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--blue); font-weight: 600; font-size: 14px; color: transparent; background: linear-gradient(110deg, var(--blue) 35%, var(--ink) 50%, var(--blue) 65%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer 2.6s linear infinite; }
+
+/* marking lines */
+mark.hl { background: color-mix(in srgb, var(--yellow) 58%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.hl-bar { position: fixed; z-index: 60; display: flex; gap: 4px; padding: 5px; border-radius: 12px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow-2); }
+.hl-bar button { min-height: 40px; padding: 9px 14px; border: 0; border-radius: 8px; background: none; color: inherit; font-weight: 600; font-size: 14px; }
+.hl-bar button:hover { background: rgba(127, 127, 127, .3); }
+.hl-count { align-self: center; margin-left: auto; font-size: 14px; color: var(--faint); }
+
+/* phones: bigger type, bigger tap targets, full-width cover images, no empty grey thumbnail eating the text column */
+@media (max-width: 760px) {
+  body { font-size: 17px; }
+  .card { flex-direction: column-reverse; gap: 14px; padding: 20px 18px; }
+  .card .media { width: 100%; aspect-ratio: 16 / 9; }
+  .card .media--empty { display: none; }
+  .card h3 { font-size: clamp(21px, 5.8vw, 25px); }
+  .card p { font-size: 16.5px; line-height: 1.6; }
+  .card-author { font-size: 15px; }
+  .card-foot { flex-wrap: wrap; gap: 8px 14px; font-size: 14px; }
+  .article-title { font-size: clamp(30px, 8.4vw, 42px); }
+  .article-body { font-size: 18.5px; line-height: 1.75; }
+  .chip { min-height: 44px; padding: 8px 18px; font-size: 15px; }
+  .app-btn.sm { min-height: 44px; }
+  .streak { border-radius: 20px; }
+  .read-pill { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (hover: none) { .card:hover { transform: none; } }
+
+/* Logo: larger mark and wordmark (was 18px mark / 20px text) */
+.logo { gap: 12px; font-size: 27px; font-weight: 700; letter-spacing: -.03em; }
+.mark { width: 28px; height: 28px; gap: 3px; }
+.mark i { border-radius: 3px; }
+.mark i:first-child { border-radius: 14px 3px 3px 3px; }
+.site-footer__logo { gap: 12px; font-size: 28px; font-weight: 700; }
+.site-footer__logo .mark { width: 30px; height: 30px; }
+.site-footer__logo .mark i:first-child { border-radius: 15px 3px 3px 3px; }
+@media (max-width: 400px) {
+  .logo { font-size: 23px; gap: 10px; }
+  .logo .mark { width: 24px; height: 24px; }
+  .logo .mark i:first-child { border-radius: 12px 3px 3px 3px; }
+}
