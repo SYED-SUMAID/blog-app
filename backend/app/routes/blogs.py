@@ -9,7 +9,9 @@ from app.schemas.blog import (
     CATEGORIES, CATEGORY_MARKER, normalize_category
 )
 from app.security.auth import get_current_user
-
+from app.routers import highlights
+from backend import app
+app.include_router(highlights.router)
 router = APIRouter()
 
 

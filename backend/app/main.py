@@ -7,10 +7,10 @@ import socket
 from app.database.connection import create_db_and_tables
 
 # Import models so SQLModel knows about all tables
-from app.models import User, Blog, Comment, Like, Follow
+from app.models import User, Blog, Comment, Like, Follow , Highlight, Post
 
 # Import route files
-from app.routes import users, blogs, comments, likes, follows
+from app.routes import users, blogs, comments, likes, follows, highlights
 
 
 # Run when the application starts
@@ -50,7 +50,8 @@ app.include_router(blogs.router)
 app.include_router(comments.router)
 app.include_router(likes.router)
 app.include_router(follows.router)
-
+app.include_router(follows.router)
+app.include_router(highlights.router)
 
 # Home endpoint
 @app.get("/")
