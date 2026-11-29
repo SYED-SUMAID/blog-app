@@ -22,7 +22,7 @@
   let likedBlogs = new Set();
   let followedUsers = new Set();
   let toastTimer = null;
-  let reading = { v: 2, progress: {}, days: [], marks: {} };
+  let reading = { v: 3, progress: {}, days: [], marks: {}, hl: [] };
 
   function esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -188,11 +188,12 @@
   function showStories({ query = "", focus = false, navigate = true } = {}) {
     const fromArticle = !$("articlePage").classList.contains("hidden");
     stopReading();
-    if (!document.body.classList.contains("stories-page")) {
+    if (!document.body.classList.contains("stories-page") || location.hash === "#library") {
       document.body.classList.add("stories-page");
       if (navigate) history.pushState({ journalPage: "stories" }, "", "#stories");
     }
     $("latest-stories").hidden = false;
+    $("libraryPage").hidden = true;
     $("articlePage").classList.add("hidden");
     $("editorPanel").classList.add("hidden");
     setWriting(false);
@@ -208,8 +209,9 @@
     $("articlePage").classList.add("hidden");
     $("editorPanel").classList.add("hidden");
     $("latest-stories").hidden = true;
+    $("libraryPage").hidden = true;
     setWriting(false);
-    if (navigate && location.hash === "#stories") {
+    if (navigate && (location.hash === "#stories" || location.hash === "#library")) {
       history.pushState({ journalPage: "home" }, "", location.pathname + location.search);
     }
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -298,11 +300,8 @@
       const d = new Date(blog.created_at || blog.published_at || blog.date || "");
       const when = isNaN(d) ? "" : d.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
       const cat = esc(categoryOf(blog));
-      const rec = reading.progress[String(id)], pct = rec ? Math.round(rec.p * 100) : 0;
-      const readState = rec && rec.done ? '<span class="read-state done">Finished</span>'
-        : rec && rec.saved ? `<span class="read-state saved">Bookmarked${pct >= 3 ? ` \u00b7 ${pct}%` : ""}</span>`
-        : pct >= 3 ? `<span class="read-state">${pct}% read</span>` : "";
-      const readBar = pct >= 3 && !rec.done ? `<div class="card-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>` : "";
+      const rec = reading.progress[String(id)];
+      const readState = rec && rec.done ? '<span class="read-state done">Finished</span>' : "";
       // Cover image: the backend can send image_url / cover_image / image / thumbnail.
       const src = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
       const media = src
@@ -313,7 +312,7 @@
           <div class="card-author"><span class="av" aria-hidden="true">${initial}</span><b>${author}</b>${when ? `<small>${when}</small>` : ""}</div>
           <h3><button class="lnk" type="button" data-open-blog="${id}">${title}</button></h3>
           <p>${excerpt}</p>
-          <div class="card-foot"><span class="tagc">${cat}</span><span>${minutes} min read</span>${readState}</div>${readBar}
+          <div class="card-foot"><span class="tagc">${cat}</span><span>${minutes} min read</span>${readState}</div>
         </div>${media}
       </article>`;
     };
@@ -496,6 +495,7 @@
     }
     if (editingId !== null) { editingId = null; $("editorForm").reset(); setEditorMode(false); }
     $("latest-stories").hidden = false;
+    $("libraryPage").hidden = true;
     $("articlePage").classList.add("hidden");
     $("editorPanel").classList.remove("hidden");
     setWriting(true);
@@ -546,6 +546,7 @@
     if (!$("latest-stories").hidden) listScroll = window.scrollY;
     $("articlePage").classList.remove("hidden");
     $("latest-stories").hidden = true;
+    $("libraryPage").hidden = true;
     $("editorPanel").classList.add("hidden");
     setWriting(false);
     if (location.hash !== `#story-${id}`) { try { history.pushState({ journalPage: "story" }, "", `#story-${id}`); } catch {} }
@@ -690,18 +691,18 @@
   // ---- Reading: progress, streak and marked lines. Kept on this device, per account (guests share one bucket). ----
   // Progress = the smaller of (a) how far you have scrolled and (b) how much of a realistic reading time you have actually spent here.
   // So opening a story, or flicking to the bottom, gives almost nothing. Finished = 90% of both.
-  const READ_DONE_AT = 0.9, READ_SPEED = 0.5, READ_FLOOR_S = 15, IDLE_MS = 30000; // needs half the estimated reading time (people skim), at least 15s; idle or hidden-tab time is not counted
+  const RESUME_MAX = 0.95; // beyond this you are at the end, so there is nothing to resume
   const FLAME = '<svg class="flame" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 3.4 4.8 5.4 4.8 10.2A4.8 4.8 0 0 1 12 17a4.8 4.8 0 0 1-4.8-4.8c0-1.9.9-3.3 1.9-4.3.1 1.6.8 2.5 1.8 2.8C10.4 8 10.6 5 12 2zm0 17.5c2.4 0 4.4-1.2 5.2-3.2.4 2-.9 5.7-5.2 5.7s-5.6-3.7-5.2-5.7c.8 2 2.8 3.2 5.2 3.2z"/></svg>';
-  let lastSaved = 0, trackOn = false, bestP = 0, resumeP = 0, openedAt = 0, activeMs = 0, lastTick = 0, lastActive = 0, needS = 15, bodyText = "", saveTimer = 0, finishTimer = 0, selTimer = 0, ticking = false;
+  let lastSaved = 0, trackOn = false, moved = false, resumeP = 0, bodyText = "", saveTimer = 0, selTimer = 0, ticking = false;
   let pending = null, activeMark = -1;
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const calmMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function loadReading() {
     try {
       const r = JSON.parse(store.get(stateKey("journal_reading")) || "{}");
-      const ok = r.v === 2; // v1 counted anything visible on screen as read; that history was wrong, so it is dropped once (marked lines are kept)
-      reading = { v: 2, progress: ok ? r.progress || {} : {}, days: ok && Array.isArray(r.days) ? r.days : [], marks: r.marks || {} };
-    } catch { reading = { v: 2, progress: {}, days: [], marks: {} }; }
+      const ok = r.v === 3; // earlier versions guessed progress and finished from scrolling; that history was misleading, so it is dropped once (marked lines and highlights are kept)
+      reading = { v: 3, progress: ok ? r.progress || {} : {}, days: ok && Array.isArray(r.days) ? r.days : [], marks: r.marks || {}, hl: Array.isArray(r.hl) ? r.hl : [] };
+    } catch { reading = { v: 3, progress: {}, days: [], marks: {}, hl: [] }; }
   }
   function saveReading() { store.set(stateKey("journal_reading"), JSON.stringify(reading)); }
   function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveReading, 500); }
@@ -720,7 +721,7 @@
     if (!el) return;
     const { n, today } = streakInfo();
     const finished = Object.values(reading.progress).filter(r => r.done).length;
-    if (!n && !finished) { el.innerHTML = `${FLAME}<span class="st-text">Finish a story to start your reading streak.</span>`; el.hidden = false; return; }
+    if (!n && !finished) { el.innerHTML = `${FLAME}<span class="st-text">Mark a story as finished to start your streak.</span>`; el.hidden = false; return; }
     let dots = "";
     for (let i = 6; i >= 0; i--) {
       const d = new Date(); d.setDate(d.getDate() - i);
@@ -748,103 +749,81 @@
     const r = $("articleContent").getBoundingClientRect();
     return r.height ? Math.max(0, Math.min(1, (window.innerHeight * 0.65 - r.top) / r.height)) : 0; // a "reading line" 65% down the screen
   }
-  function paintProgress(rec, cur) {
-    const pct = Math.round((rec.done ? 1 : bestP) * 100);
-    const words = bodyText.trim().split(/\s+/).filter(Boolean).length;
-    const left = Math.max(0, Math.ceil(words / 220 * (1 - bestP)));
-    $("readProgress").firstElementChild.style.transform = `scaleX(${cur})`;
-    $("readPill").style.setProperty("--p", pct);
-    $("rpPct").textContent = rec.done ? "Finished" : `${pct}% read`;
-    $("rpLeft").textContent = rec.done ? "" : left ? `${left} min left` : "Almost done";
-    $("readPill").classList.toggle("done", !!rec.done);
-  }
+  // The app can see scrolling, but it cannot know whether anyone read. So there is no read-percentage and nothing finishes by itself:
+  // it only remembers where you stopped (for Resume and Continue reading), and "finished" is always your own call.
   function finishStory(rec) {
     const k = dayKey(), firstToday = !reading.days.includes(k);
-    rec.done = true; rec.p = 1; bestP = 1; rec.saved = false;
+    rec.done = true; rec.at = Date.now();
     if (firstToday) reading.days = [...reading.days, k].slice(-400);
     saveReading();
     const { n } = streakInfo();
-    showToast(firstToday ? (n > 1 ? `Story finished. ${n} days in a row.` : "Story finished. Streak started \u2014 come back tomorrow.") : "Story finished.");
+    showToast(firstToday ? (n > 1 ? `Marked as finished. ${n} days in a row.` : "Marked as finished. Streak started \u2014 come back tomorrow.") : "Marked as finished.");
     renderStreak(); syncReadButtons();
   }
-  const recFor = (id) => reading.progress[id] || (reading.progress[id] = { p: 0, done: false, at: 0, t: 0, pos: 0, saved: false });
+  const recFor = (id) => reading.progress[id] || (reading.progress[id] = { done: false, at: 0, pos: 0 });
   function syncReadButtons() {
     if (!currentBlog) return;
     const rec = recFor(String(blogId(currentBlog)));
-    const fin = $("finishBtn"), bm = $("bookmarkBtn");
-    fin.textContent = rec.done ? "\u2713 Finished \u00b7 Undo" : "Mark as finished";
+    const fin = $("finishBtn");
+    fin.textContent = rec.done ? "\u2713 Finished" : "Mark as finished";
+    fin.title = rec.done ? "Click to mark as not finished" : "";
     fin.setAttribute("aria-pressed", String(!!rec.done));
-    bm.textContent = rec.saved ? "\u2713 Bookmarked" : "Bookmark";
-    bm.setAttribute("aria-pressed", String(!!rec.saved));
-    bm.classList.toggle("hidden", !!rec.done); // a bookmark only lasts until you finish
   }
   function trackReading() {
     if (!trackOn || !currentBlog || $("articlePage").classList.contains("hidden")) return;
-    const now = Date.now();
-    if (document.visibilityState === "visible" && now - lastActive < IDLE_MS) activeMs += Math.min(now - lastTick, 2000);
-    lastTick = now;
-    const cur = readFraction();
-    const p = Math.min(cur, activeMs / 1000 / needS);
-    if (p > bestP) bestP = p;
-    const id = String(blogId(currentBlog));
-    const rec = recFor(id);
-    rec.t = activeMs; rec.pos = cur; // time is cumulative across visits; pos is where you are now (for Resume)
-    if (now - lastSaved > 5000) { lastSaved = now; queueSave(); }
-    if (bestP > rec.p && !rec.done) { rec.p = bestP; rec.at = Date.now(); queueSave(); }
-    if (!rec.done && rec.p >= READ_DONE_AT) finishStory(rec);
-    paintProgress(rec, cur);
+    const rec = recFor(String(blogId(currentBlog)));
+    rec.title = plain(currentBlog.title).trim() || "Untitled story"; rec.author = authorName(currentBlog) || "";
+    if (moved) { // only after you actually scroll, so opening a story never overwrites where you stopped last time
+      rec.pos = readFraction();
+      const now = Date.now();
+      if (now - lastSaved > 3000) { lastSaved = now; rec.at = now; queueSave(); }
+    }
   }
   function beginReading(blog, text) {
-    bodyText = text; openedAt = lastTick = lastActive = Date.now();
-    activeMs = (reading.progress[String(blogId(blog))] || {}).t || 0; // time already spent on this story in earlier visits counts
-    needS = Math.max(READ_FLOOR_S, text.trim().split(/\s+/).filter(Boolean).length / 220 * 60 * READ_SPEED);
+    bodyText = text;
     const id = String(blogId(blog)), rec = reading.progress[id];
     reading.marks[id] = (reading.marks[id] || []).filter(([s, e]) => s < e && e <= text.length);
-    bestP = rec ? rec.p : 0;
-    resumeP = rec && !rec.done ? (rec.pos >= 0.05 ? rec.pos : rec.p) : 0; // where you were last, not the furthest point reached
+    resumeP = rec && !rec.done ? rec.pos || 0 : 0;
+    moved = false; lastSaved = 0;
+    syncQuotes(blog); // backfills saved highlight text for marks made before the Library existed
     paintBody();
     syncReadButtons();
     const rb = $("resumeBtn");
-    if (resumeP >= 0.05 && resumeP < READ_DONE_AT) { rb.textContent = `Resume where you left off \u00b7 ${Math.round(resumeP * 100)}%`; rb.classList.remove("hidden"); }
+    if (resumeP >= 0.05 && resumeP < RESUME_MAX) { rb.textContent = "Resume where you left off"; rb.classList.remove("hidden"); }
     else rb.classList.add("hidden");
-    $("readPill").classList.remove("hidden");
-    $("readProgress").hidden = false;
+    if (jumpTarget) { // arrived from Highlights: scroll to that exact line and flash it
+      const i = (reading.marks[id] || []).findIndex(([a, z]) => a === jumpTarget.s && z === jumpTarget.e);
+      const m = i >= 0 ? $("articleContent").querySelector(`mark[data-i="${i}"]`) : null;
+      if (m) requestAnimationFrame(() => { m.scrollIntoView({ block: "center", behavior: "auto" }); m.classList.add("hl-flash"); setTimeout(() => m.classList.remove("hl-flash"), 1800); });
+    } else if (resumeNext && resumeP >= 0.05 && resumeP < RESUME_MAX) { // arrived from Continue reading: go straight to where you stopped
+      rb.classList.add("hidden");
+      requestAnimationFrame(() => scrollToFraction(resumeP, false));
+    }
+    jumpTarget = null; resumeNext = false;
     trackOn = true;
-    clearInterval(finishTimer);
-    finishTimer = setInterval(trackReading, 1000); // time keeps counting while you read without scrolling
-    trackReading();
   }
   function stopReading() {
     if (!trackOn) return;
     trackReading();
     trackOn = false;
-    clearInterval(finishTimer); clearTimeout(saveTimer);
+    clearTimeout(saveTimer);
     saveReading();
-    $("readPill").classList.add("hidden");
-    $("readProgress").hidden = true;
     hideBar();
   }
   $("resumeBtn").addEventListener("click", () => {
-    const r = $("articleContent").getBoundingClientRect();
-    window.scrollTo({ top: Math.max(0, window.scrollY + r.top + resumeP * r.height - window.innerHeight * 0.65), behavior: calmMotion() ? "auto" : "smooth" });
+    scrollToFraction(resumeP, true);
     $("resumeBtn").classList.add("hidden");
   });
   $("finishBtn").addEventListener("click", () => {
     if (!currentBlog) return;
     const rec = recFor(String(blogId(currentBlog)));
-    if (rec.done) { rec.done = false; rec.p = Math.min(rec.p, 0.89); bestP = rec.p; saveReading(); showToast("Marked as not finished."); }
-    else finishStory(rec); // manual finish counts for the streak too
-    syncReadButtons(); paintProgress(rec, readFraction()); renderStreak();
+    if (rec.done) { rec.done = false; saveReading(); showToast("Marked as not finished."); }
+    else finishStory(rec); // counts for the streak
+    syncReadButtons(); renderStreak();
   });
-  $("bookmarkBtn").addEventListener("click", () => {
-    if (!currentBlog) return;
-    const rec = recFor(String(blogId(currentBlog)));
-    rec.saved = !rec.saved; rec.pos = readFraction(); saveReading();
-    showToast(rec.saved ? "Bookmarked. It clears itself when you finish the story." : "Bookmark removed.");
-    syncReadButtons();
-  });
-  const onScrollOrResize = () => {
+  const onScrollOrResize = (e) => {
     if (!trackOn) return;
+    if (e && e.type === "scroll") moved = true;
     if (!$("hlBar").classList.contains("hidden")) hideBar();
     if (ticking) return;
     ticking = true;
@@ -852,7 +831,6 @@
   };
   window.addEventListener("scroll", onScrollOrResize, { passive: true });
   window.addEventListener("resize", onScrollOrResize);
-  ["scroll", "wheel", "pointermove", "pointerdown", "keydown", "touchstart"].forEach(t => window.addEventListener(t, () => { lastActive = Date.now(); }, { passive: true }));
   window.addEventListener("pagehide", () => { if (trackOn) { trackReading(); saveReading(); } });
 
   // Marking lines: select text in a story, tap "Mark line". Tap a marked line to remove it.
@@ -896,14 +874,14 @@
     const next = [];
     (reading.marks[id] || []).forEach(([a, b]) => { if (b < s || a > e) next.push([a, b]); else { s = Math.min(s, a); e = Math.max(e, b); } }); // overlapping marks merge
     next.push([s, e]); next.sort((x, y) => x[0] - y[0]);
-    reading.marks[id] = next; saveReading();
+    reading.marks[id] = next; syncQuotes(currentBlog); saveReading();
     window.getSelection().removeAllRanges();
     hideBar(); paintBody(); showToast("Line marked.");
   });
   $("hlRemove").addEventListener("click", () => {
     if (activeMark < 0 || !currentBlog) return;
     const id = String(blogId(currentBlog));
-    reading.marks[id].splice(activeMark, 1); saveReading();
+    reading.marks[id].splice(activeMark, 1); syncQuotes(currentBlog); saveReading();
     hideBar(); paintBody(); showToast("Mark removed.");
   });
   $("articleContent").addEventListener("click", (e) => {
@@ -923,6 +901,90 @@
     c.style.setProperty("--mx", `${e.clientX - r.left}px`); c.style.setProperty("--my", `${e.clientY - r.top}px`);
   });
 
+  // ---- Library: Continue reading (automatic position), Highlights (marked lines saved with their text), Finished ----
+  let libTab = "continue", fromLibrary = false, resumeNext = false, jumpTarget = null;
+  function syncQuotes(blog) { // keeps a saved copy of each marked line (text, title, author) so Highlights still works if the story changes
+    const id = String(blogId(blog)), old = reading.hl.filter(h => h.id === id);
+    const title = plain(blog.title).trim() || "Untitled story", author = authorName(blog) || "";
+    const fresh = (reading.marks[id] || []).map(([s, e]) => {
+      const prev = old.find(h => h.s === s && h.e === e);
+      return prev ? { ...prev, title, author } : { id, s, e, quote: bodyText.slice(s, e).slice(0, 700), at: Date.now(), title, author };
+    });
+    reading.hl = reading.hl.filter(h => h.id !== id).concat(fresh);
+  }
+  function scrollToFraction(f, smooth) {
+    const r = $("articleContent").getBoundingClientRect();
+    window.scrollTo({ top: Math.max(0, window.scrollY + r.top + f * r.height - window.innerHeight * 0.65), behavior: smooth && !calmMotion() ? "smooth" : "auto" });
+  }
+  function dayLabel(ts) {
+    if (!ts) return "";
+    const d = new Date(ts), t = new Date();
+    const diff = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    return diff === 0 ? "today" : diff === 1 ? "yesterday" : d.toLocaleDateString("en", { month: "short", day: "numeric" });
+  }
+  function showLibrary({ navigate = true } = {}) {
+    stopReading();
+    document.body.classList.add("stories-page");
+    if (navigate && location.hash !== "#library") { try { history.pushState({ journalPage: "library" }, "", "#library"); } catch {} }
+    $("latest-stories").hidden = true;
+    $("articlePage").classList.add("hidden");
+    $("editorPanel").classList.add("hidden");
+    setWriting(false);
+    $("libraryPage").hidden = false;
+    renderLibrary();
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+  function renderLibrary() {
+    renderStreak();
+    $("libStreak").innerHTML = $("streakChip").innerHTML; $("libStreak").hidden = $("streakChip").hidden;
+    const recs = Object.entries(reading.progress).map(([id, r]) => ({ id, ...r })).filter(r => r.title);
+    const cont = recs.filter(r => !r.done && r.pos >= 0.05 && r.pos < RESUME_MAX).sort((a, b) => b.at - a.at);
+    const done = recs.filter(r => r.done).sort((a, b) => b.at - a.at);
+    const hl = reading.hl.slice().sort((a, b) => b.at - a.at);
+    const counts = { continue: cont.length, highlights: hl.length, finished: done.length };
+    document.querySelectorAll("#libTabs .chip").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.tab === libTab));
+      btn.querySelector("b").textContent = counts[btn.dataset.tab];
+    });
+    const title = (r) => `<h3><button type="button" data-act="open" data-id="${esc(r.id)}">${bidi(esc(r.title))}</button></h3>`;
+    const by = (r) => r.author ? `by ${esc(r.author)} \u00b7 ` : "";
+    let html = "";
+    if (libTab === "continue") {
+      html = cont.map(r => `<article class="lib-item">${title(r)}<p class="lib-meta">${by(r)}left off ${dayLabel(r.at)}</p><div class="lib-actions"><button class="app-btn sm" type="button" data-act="continue" data-id="${esc(r.id)}">Continue reading</button></div></article>`).join("") || `<p class="none">Stories you stop partway through wait here, right where you left off.</p><button class="app-btn sm" type="button" data-act="browse">Browse stories</button>`;
+    } else if (libTab === "highlights") {
+      const groups = [];
+      hl.forEach(h => { let g = groups.find(x => x.id === h.id); if (!g) groups.push(g = { id: h.id, title: h.title, author: h.author, items: [] }); g.items.push(h); });
+      html = groups.map(g => `<section class="lib-item">${title(g)}<p class="lib-meta">${by(g)}${g.items.length} ${g.items.length === 1 ? "highlight" : "highlights"}</p>${g.items.map(h => `<div class="lib-hl"><blockquote class="lib-quote">${bidi(esc(h.quote))}</blockquote><div class="lib-actions"><button class="app-btn secondary sm" type="button" data-act="jump" data-id="${esc(h.id)}" data-s="${h.s}" data-e="${h.e}">Open in story</button><button class="app-btn secondary sm" type="button" data-act="copy" data-id="${esc(h.id)}" data-s="${h.s}" data-e="${h.e}">Copy</button><button class="app-btn secondary sm" type="button" data-act="remove" data-id="${esc(h.id)}" data-s="${h.s}" data-e="${h.e}">Remove</button></div></div>`).join("")}</section>`).join("")
+        || `<p class="none">No highlights yet. Select any line in a story and tap \u201cMark line\u201d. It will be saved here.</p>`;
+    } else {
+      html = done.map(r => `<article class="lib-item">${title(r)}<p class="lib-meta">${by(r)}finished ${dayLabel(r.at)}</p><div class="lib-actions"><button class="app-btn secondary sm" type="button" data-act="open" data-id="${esc(r.id)}">Read again</button></div></article>`).join("")
+        || `<p class="none">Stories you finish will be listed here.</p>`;
+    }
+    $("libBody").innerHTML = html;
+  }
+  document.querySelectorAll("#libTabs .chip").forEach(btn => btn.addEventListener("click", () => { libTab = btn.dataset.tab; renderLibrary(); }));
+  $("libBack").addEventListener("click", showHome);
+  $("navLibrary").addEventListener("click", () => showLibrary());
+  $("libBody").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const act = b.dataset.act, id = b.dataset.id, s = Number(b.dataset.s), en = Number(b.dataset.e);
+    if (act === "browse") { goTopic("All"); return; }
+    if (act === "open" || act === "continue" || act === "jump") {
+      fromLibrary = true; resumeNext = act === "continue"; jumpTarget = act === "jump" ? { s, e: en } : null;
+      openArticle(id);
+      return;
+    }
+    const h = reading.hl.find(x => x.id === id && x.s === s && x.e === en);
+    if (act === "copy" && h) {
+      try { await navigator.clipboard.writeText(h.quote); showToast("Copied."); } catch { showToast("Could not copy."); }
+    } else if (act === "remove") {
+      reading.marks[id] = (reading.marks[id] || []).filter(([a, z]) => !(a === s && z === en));
+      reading.hl = reading.hl.filter(x => !(x.id === id && x.s === s && x.e === en));
+      saveReading(); renderLibrary(); showToast("Highlight removed.");
+    }
+  });
+
   // Event bindings
   $("navLatest").addEventListener("click", async () => { showStories(); await refreshBlogs(); });
   $("navWrite").addEventListener("click", async () => { if (!$("latest-stories").hidden) { /* already on stories screen */ } else { showStories(); await refreshBlogs(); } openEditor(); });
@@ -936,6 +998,7 @@
   window.addEventListener("popstate", () => {
     const storyHash = location.hash.match(/^#story-(.+)$/);
     if (storyHash) { showStories({ query: searchTerm, navigate: false }); openArticle(storyHash[1]); return; }
+    if (location.hash === "#library") { showLibrary({ navigate: false }); return; }
     if (location.hash === "#stories") { showStories({ query: searchTerm, navigate: false }); if (!blogs.length) refreshBlogs(); }
     else showHome({ navigate: false });
   });
@@ -977,6 +1040,7 @@
     window.addEventListener("scroll", maybeLoadMore, { passive: true });
   }
   $("backToStories").addEventListener("click", async () => {
+    if (fromLibrary) { fromLibrary = false; showLibrary(); return; } // back goes to the Library if that is where you came from
     if (/^#story-/.test(location.hash)) { try { history.pushState({ journalPage: "stories" }, "", "#stories"); } catch {} }
     showStories({ query: searchTerm }); if (!blogs.length) await refreshBlogs(); // keep the loaded feed and your place in it
   });
@@ -1025,6 +1089,7 @@
     else if (act === "theme") $("theme").click();
     else if (act === "auth") $(currentUser ? "signOutButton" : "authNavButton").click();
     else if (act === "all") goTopic("All");
+    else if (act === "library") showLibrary();
   }));
 
   // Theme: use the saved choice, else follow the system, so the stories page and home page always agree.
@@ -1126,6 +1191,7 @@
   loadReading();
   updateAuthForm();
   const initialStory = location.hash.match(/^#story-(.+)$/);
-  if (location.hash === "#stories" || initialStory) showStories({ navigate: false });
+  if (location.hash === "#library") showLibrary({ navigate: false });
+  else if (location.hash === "#stories" || initialStory) showStories({ navigate: false });
   loadMe().then(() => { if (initialStory) openArticle(initialStory[1]); else if (location.hash === "#stories") refreshBlogs(); });
 })();

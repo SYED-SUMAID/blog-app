@@ -436,16 +436,7 @@ body { -webkit-font-smoothing: antialiased; }
    ===================================================================== */
 @keyframes shimmer { to { background-position: -150% 0; } }
 
-/* reading progress bar (sits on the header's bottom edge) */
-.read-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; pointer-events: none; }
-.read-progress i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, #1d4ed8, #6366f1, #ffd200); transition: transform .12s linear; }
 
-/* floating "% read" pill */
-.read-pill { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 35; display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 10px; border-radius: 999px; background: color-mix(in srgb, var(--card) 82%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border: 1px solid var(--border); box-shadow: var(--shadow-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.rp-ring { width: 24px; height: 24px; border-radius: 50%; background: conic-gradient(var(--blue) calc(var(--p, 0) * 1%), var(--border) 0); display: grid; place-items: center; transition: background .2s; }
-.rp-ring::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--card); }
-.read-pill #rpLeft { font-weight: 500; color: var(--faint); }
-.read-pill.done .rp-ring { background: #16a34a; }
 
 /* streak chip */
 .streak { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 20px; padding: 10px 18px; width: fit-content; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--card); box-shadow: var(--shadow-1); font-size: 14px; color: var(--ink-2); }
@@ -459,8 +450,6 @@ body { -webkit-font-smoothing: antialiased; }
 /* card progress + pointer spotlight */
 .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), var(--blue-soft), transparent 65%); opacity: 0; transition: opacity .25s; }
 .card:hover::after { opacity: 1; }
-.card-bar { height: 3px; margin-top: 12px; border-radius: 3px; background: var(--border); overflow: hidden; }
-.card-bar i { display: block; height: 100%; background: linear-gradient(90deg, #1d4ed8, #6366f1); }
 .read-state { margin-left: auto; font-weight: 600; color: var(--blue); }
 .read-state.done { color: #16a34a; }
 
@@ -489,7 +478,6 @@ mark.hl { background: color-mix(in srgb, var(--yellow) 58%, transparent); color:
   .chip { min-height: 44px; padding: 8px 18px; font-size: 15px; }
   .app-btn.sm { min-height: 44px; }
   .streak { border-radius: 20px; }
-  .read-pill { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (hover: none) { .card:hover { transform: none; } }
 
@@ -522,7 +510,21 @@ mark.hl { background: color-mix(in srgb, var(--yellow) 58%, transparent); color:
 .nav-signout { border: 0; background: none; box-shadow: none; padding: 10px 14px; color: var(--ink); }
 .nav-signout:hover { background: var(--accent-soft); border-radius: 10px; }
 
-/* bookmark + finished controls */
-.read-state.saved { color: #a16207; }
-html[data-theme="dark"] .read-state.saved { color: var(--yellow); }
+/* finished control */
 .article-tools .app-btn[aria-pressed="true"] { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
+
+/* Library page */
+.lib-room { max-width: 860px; margin: 0 auto; padding: clamp(24px, 4vw, 44px) var(--gutter) 72px; }
+.lib-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 6px; }
+.lib-tabs .chip b { margin-left: 6px; font-weight: 700; opacity: .7; }
+.lib-list { display: grid; gap: 14px; margin-top: 18px; }
+.lib-item { padding: 20px 22px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--shadow-1); }
+.lib-item h3 { margin: 0 0 6px; font: 600 clamp(19px, 2.2vw, 22px)/1.25 var(--sans); letter-spacing: -.02em; }
+.lib-item h3 button { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.lib-item h3 button:hover { color: var(--blue); }
+.lib-meta { margin: 0; font-size: 14px; color: var(--faint); }
+.lib-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.lib-quote { margin: 16px 0 0; padding: 12px 16px; border-left: 4px solid var(--yellow); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--yellow) 14%, transparent); font-size: 17px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-hl + .lib-hl { margin-top: 6px; }
+@keyframes hlflash { 0% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--yellow) 85%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+mark.hl.hl-flash { animation: hlflash 1.6s ease-out; }
