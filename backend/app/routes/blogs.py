@@ -1,17 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, text
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, func, select, text
 
 from app.database.connection import get_session
-from app.models.blog import Blog
+from app.models.blog import Blog, Highlight
 from app.models.user import User
 from app.schemas.blog import (
     BlogCreate, BlogResponse, BlogUpdate,
     CATEGORIES, CATEGORY_MARKER, normalize_category
 )
 from app.security.auth import get_current_user
-from app.routers import highlights
-from backend import app
-app.include_router(highlights.router)
+
 router = APIRouter()
 
 
@@ -259,3 +261,181 @@ def get_feed(
     rows = session.exec(text(sql), params=params).mappings().all()
 
     return [dict(row) for row in rows]
+
+
+# ----------------------------------------------------------------------
+# Highlights: lines a reader marked in a story (saved per user)
+# ----------------------------------------------------------------------
+
+class HighlightCreate(BaseModel):
+    blog_id: int = Field(ge=1)
+    start: int = Field(ge=0)
+    end: int = Field(ge=1)
+    quote: str = Field(min_length=1, max_length=700)
+
+
+class HighlightResponse(BaseModel):
+    id: int
+    blog_id: int
+    start: int
+    end: int
+    quote: str
+    title: str
+    author: str
+    created_at: datetime
+
+
+# Stops one account from filling the table
+MAX_HIGHLIGHTS_PER_USER = 2000
+
+# The reader's highlights joined with the story title and its author's name
+HIGHLIGHT_SQL = """
+    SELECT
+        h.id,
+        h.blog_id,
+        h.start_offset AS "start",
+        h.end_offset AS "end",
+        h.quote,
+        h.created_at,
+        b.title,
+        u.name AS author
+    FROM highlight h
+    JOIN blog b ON b.blog_id = h.blog_id
+    JOIN "user" u ON u.id = b.author_id
+    WHERE h.user_id = :user_id
+    ORDER BY h.created_at DESC, h.id DESC
+"""
+
+
+def highlight_response(highlight: Highlight, session: Session) -> dict:
+
+    blog = session.get(Blog, highlight.blog_id)
+    author = session.get(User, blog.author_id) if blog else None
+
+    return {
+        "id": highlight.id,
+        "blog_id": highlight.blog_id,
+        "start": highlight.start_offset,
+        "end": highlight.end_offset,
+        "quote": highlight.quote,
+        "title": blog.title if blog else "",
+        "author": author.name if author else "",
+        "created_at": highlight.created_at
+    }
+
+
+# Get the current user's highlights, newest first
+@router.get("/me/highlights", response_model=list[HighlightResponse])
+def get_my_highlights(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+
+    rows = session.exec(
+        text(HIGHLIGHT_SQL).bindparams(user_id=current_user.id)
+    ).mappings().all()
+
+    return [dict(row) for row in rows]
+
+
+# Save a highlight. Sending the same story and range again returns the one already saved.
+@router.post(
+    "/me/highlights",
+    response_model=HighlightResponse,
+    status_code=201
+)
+def create_highlight(
+    data: HighlightCreate,
+    response: Response,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+
+    if data.end <= data.start:
+        raise HTTPException(
+            status_code=422,
+            detail="end must be after start"
+        )
+
+    blog = session.get(Blog, data.blog_id)
+
+    if not blog:
+        raise HTTPException(
+            status_code=404,
+            detail="Blog not found"
+        )
+
+    def find_existing():
+        return session.exec(
+            select(Highlight).where(
+                (Highlight.user_id == current_user.id) &
+                (Highlight.blog_id == data.blog_id) &
+                (Highlight.start_offset == data.start) &
+                (Highlight.end_offset == data.end)
+            )
+        ).first()
+
+    existing = find_existing()
+
+    if existing:
+        response.status_code = 200
+        return highlight_response(existing, session)
+
+    total = session.exec(
+        select(func.count()).select_from(Highlight).where(
+            Highlight.user_id == current_user.id
+        )
+    ).one()
+
+    if total >= MAX_HIGHLIGHTS_PER_USER:
+        raise HTTPException(
+            status_code=400,
+            detail="Highlight limit reached"
+        )
+
+    new_highlight = Highlight(
+        user_id=current_user.id,
+        blog_id=data.blog_id,
+        start_offset=data.start,
+        end_offset=data.end,
+        quote=data.quote
+    )
+
+    session.add(new_highlight)
+
+    try:
+        session.commit()
+    except IntegrityError:
+        # Two devices saved the same line at the same moment
+        session.rollback()
+        existing = find_existing()
+        if not existing:
+            raise
+        response.status_code = 200
+        return highlight_response(existing, session)
+
+    session.refresh(new_highlight)
+
+    return highlight_response(new_highlight, session)
+
+
+# Remove one of your own highlights
+@router.delete("/me/highlights/{highlight_id}", status_code=204)
+def delete_highlight(
+    highlight_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+
+    highlight = session.get(Highlight, highlight_id)
+
+    if not highlight or highlight.user_id != current_user.id:
+        raise HTTPException(
+            status_code=404,
+            detail="Highlight not found"
+        )
+
+    session.delete(highlight)
+    session.commit()
+
+    return Response(status_code=204)
