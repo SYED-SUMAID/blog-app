@@ -3,6 +3,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import socket
+
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 # Import database functions
 from app.database.connection import create_db_and_tables
 
@@ -11,6 +14,19 @@ from app.models import User, Blog, Comment, Like, Follow , Highlight, Post
 
 # Import route files
 from app.routes import users, blogs, comments, likes, follows
+from backend.app.routes import uploads
+
+
+
+def add_missing_columns():
+    session = next(get_session())
+    try:
+        session.execute(
+            text("ALTER TABLE blog ADD COLUMN IF NOT EXISTS cover_image VARCHAR(500)")
+        )
+        session.commit()
+    finally:
+        session.close()
 
 # Run when the application starts
 @asynccontextmanager
@@ -50,7 +66,12 @@ app.include_router(comments.router)
 app.include_router(likes.router)
 app.include_router(follows.router)
 app.include_router(follows.router)
+app.include_router(uploads.router)
 
+
+app.mount("/uploads", StaticFiles(directory=uploads.UPLOAD_DIR), name="uploads")
+ 
+ 
 
 # Home endpoint
 @app.get("/")

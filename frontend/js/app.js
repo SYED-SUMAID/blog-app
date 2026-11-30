@@ -22,7 +22,7 @@
   let likedBlogs = new Set();
   let followedUsers = new Set();
   let toastTimer = null;
-  let reading = { v: 3, progress: {}, days: [], marks: {}, hl: [] };
+  let reading = { v: 3, progress: {}, days: [], marks: {}, hl: [], del: [] };
 
   function esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -146,6 +146,7 @@
       followedUsers = new Set(JSON.parse(store.get(stateKey("journal_follows")) || "[]").map(String));
     } catch { likedBlogs = new Set(); followedUsers = new Set(); }
     loadReading();
+    scheduleSync();
   }
   function saveLocalActionState() {
     if (!currentUser) return;
@@ -305,7 +306,7 @@
       // Cover image: the backend can send image_url / cover_image / image / thumbnail.
       const src = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
       const media = src
-        ? `<div class="media"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></div>`
+        ? `<div class="media"><img src="${esc(assetUrl(src))}" alt="" loading="lazy" decoding="async"></div>`
         : `<div class="media media--empty" aria-hidden="true">${COVER_ICON}</div>`; // slot is kept so covers drop in without a layout change
       return `<article class="card">
         <div class="body">
@@ -326,20 +327,19 @@
     maybeLoadMore();
   }
   // ---- Endless feed: cursor paging (each request asks for stories older than the last one we have) ----
-  // Filtering happens twice on purpose: the API receives the filter (so a real backend can page efficiently) and the
-  // client re-checks every story, so topics and search still work when the API ignores those parameters (dummy data).
+  // Topics: the backend filters on the blog.category column, but older and dummy stories have that column empty, while the
+  // cards show a topic guessed from the words (categoryOf). So topics are filtered here, with the same rule the cards use.
+  // Once every story has a real category (see the backfill SQL), set this to true to let the server do the filtering.
+  const SERVER_CATEGORY_FILTER = false;
+  // Search is left to the server (it also matches author username and category, which this page cannot see).
   function matches(blog) {
-    if (activeFilter !== "All" && categoryOf(blog) !== activeFilter) return false;
-    const terms = searchTerm.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!terms.length) return true;
-    const hay = `${plain(blog.title)} ${storyText(blog)} ${authorName(blog)}`.toLowerCase();
-    return terms.every(t => hay.includes(t));
+    return activeFilter === "All" || categoryOf(blog) === activeFilter;
   }
   async function fetchBatch(cursor) {
     const q = new URLSearchParams({ limit: String(BATCH) });
     if (cursor) q.set("cursor", String(cursor));
     if (searchTerm) q.set("q", searchTerm);
-    if (activeFilter !== "All") q.set("category", activeFilter);
+    if (SERVER_CATEGORY_FILTER && activeFilter !== "All") q.set("category", activeFilter);
     const data = await api("/blogs?" + q.toString());
     return Array.isArray(data) ? data : [];
   }
@@ -476,6 +476,7 @@
     if (!currentBlog) return;
     editingId = blogId(currentBlog);
     $("editorCategory").value = categoryOf(currentBlog);
+    loadCoverForEdit(currentBlog);
     $("editorTitle").value = plain(currentBlog.title).trim();
     $("editorContent").value = storyText(currentBlog).trim();
     $("editorContent").dispatchEvent(new Event("input"));
@@ -493,7 +494,7 @@
       openAuth("login");
       return;
     }
-    if (editingId !== null) { editingId = null; $("editorForm").reset(); setEditorMode(false); }
+    if (editingId !== null) { editingId = null; $("editorForm").reset(); resetCover(); setEditorMode(false); }
     $("latest-stories").hidden = false;
     $("libraryPage").hidden = true;
     $("articlePage").classList.add("hidden");
@@ -513,21 +514,32 @@
     const button = $("publishButton");
     setBusy(button, true, "Publishing…");
     try {
+      let cover; // undefined = leave the cover as it is; null = remove it; a url = use this image
+      if (coverFile) {
+        setBusy(button, true, "Uploading image…");
+        const form = new FormData();
+        form.append("file", coverFile);
+        cover = (await api("/uploads/image", { method: "POST", body: form })).url;
+        setBusy(button, true, "Publishing…");
+      } else if (coverRemoved) cover = null;
       if (editingId !== null) {
         await api(`/blog/${editingId}`, {
           method: "PATCH",
-          body: JSON.stringify({ title, content: `[[category:${category}]]\n\n${content}`, category }) // marker on edit too, or the category is lost when the backend has no category field
+          body: JSON.stringify({ title, content: `[[category:${category}]]
+
+${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
         });
       } else {
         await api("/blog", {
           method: "POST",
-          body: JSON.stringify({ title, content: `[[category:${category}]]\n\n${content}` })
+          body: JSON.stringify({ title, content: `[[category:${category}]]\n\n${content}`, ...(cover ? { cover_image: cover } : {}) })
         });
       }
       const wasEditing = editingId !== null;
       editingId = null;
       setEditorMode(false);
       $("editorForm").reset();
+      resetCover();
       $("wordCount").textContent = "0 words";
       $("editorPanel").classList.add("hidden");
       showToast(wasEditing ? "Your story was updated." : "Your story is now published.");
@@ -564,7 +576,7 @@
       document.querySelector(".article-kicker").textContent = categoryOf(blog);
       const cover = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
       $("articleCoverImg").onerror = () => { $("articleCover").hidden = true; };
-      $("articleCoverImg").src = cover; $("articleCover").hidden = !cover;
+      $("articleCoverImg").src = assetUrl(cover); $("articleCover").hidden = !cover;
       beginReading(blog, withoutTitle(plain(storyText(blog)), shownTitle));
       $("articleMeta").textContent = `By ${authorName(blog) || "Journal member"}`;
       const ownStory = currentUser && String(userId(currentUser)) === String(blog.author_id);
@@ -701,8 +713,8 @@
     try {
       const r = JSON.parse(store.get(stateKey("journal_reading")) || "{}");
       const ok = r.v === 3; // earlier versions guessed progress and finished from scrolling; that history was misleading, so it is dropped once (marked lines and highlights are kept)
-      reading = { v: 3, progress: ok ? r.progress || {} : {}, days: ok && Array.isArray(r.days) ? r.days : [], marks: r.marks || {}, hl: Array.isArray(r.hl) ? r.hl : [] };
-    } catch { reading = { v: 3, progress: {}, days: [], marks: {}, hl: [] }; }
+      reading = { v: 3, progress: ok ? r.progress || {} : {}, days: ok && Array.isArray(r.days) ? r.days : [], marks: r.marks || {}, hl: Array.isArray(r.hl) ? r.hl : [], del: Array.isArray(r.del) ? r.del : [] };
+    } catch { reading = { v: 3, progress: {}, days: [], marks: {}, hl: [], del: [] }; }
   }
   function saveReading() { store.set(stateKey("journal_reading"), JSON.stringify(reading)); }
   function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveReading, 500); }
@@ -870,18 +882,15 @@
   $("hlAdd").addEventListener("click", () => {
     if (!pending || !currentBlog) return;
     const id = String(blogId(currentBlog));
-    let [s, e] = pending;
-    const next = [];
-    (reading.marks[id] || []).forEach(([a, b]) => { if (b < s || a > e) next.push([a, b]); else { s = Math.min(s, a); e = Math.max(e, b); } }); // overlapping marks merge
-    next.push([s, e]); next.sort((x, y) => x[0] - y[0]);
-    reading.marks[id] = next; syncQuotes(currentBlog); saveReading();
+    reading.marks[id] = addRange(reading.marks[id] || [], pending[0], pending[1]);
+    syncQuotes(currentBlog); saveReading(); scheduleSync();
     window.getSelection().removeAllRanges();
     hideBar(); paintBody(); showToast("Line marked.");
   });
   $("hlRemove").addEventListener("click", () => {
     if (activeMark < 0 || !currentBlog) return;
     const id = String(blogId(currentBlog));
-    reading.marks[id].splice(activeMark, 1); syncQuotes(currentBlog); saveReading();
+    reading.marks[id].splice(activeMark, 1); syncQuotes(currentBlog); saveReading(); scheduleSync();
     hideBar(); paintBody(); showToast("Mark removed.");
   });
   $("articleContent").addEventListener("click", (e) => {
@@ -910,6 +919,7 @@
       const prev = old.find(h => h.s === s && h.e === e);
       return prev ? { ...prev, title, author } : { id, s, e, quote: bodyText.slice(s, e).slice(0, 700), at: Date.now(), title, author };
     });
+    old.forEach(h => { if (h.sid && !fresh.some(f => f.s === h.s && f.e === h.e)) reading.del.push(h.sid); });
     reading.hl = reading.hl.filter(h => h.id !== id).concat(fresh);
   }
   function scrollToFraction(f, smooth) {
@@ -921,6 +931,17 @@
     const d = new Date(ts), t = new Date();
     const diff = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
     return diff === 0 ? "today" : diff === 1 ? "yesterday" : d.toLocaleDateString("en", { month: "short", day: "numeric" });
+  }
+  // navigator.clipboard only exists on localhost or HTTPS, so on a LAN address (http://192.168...) fall back to the older way
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+    const box = document.createElement("textarea");
+    box.value = text; box.setAttribute("readonly", ""); box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(box); box.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    box.remove();
+    return ok;
   }
   function showLibrary({ navigate = true } = {}) {
     stopReading();
@@ -977,13 +998,83 @@
     }
     const h = reading.hl.find(x => x.id === id && x.s === s && x.e === en);
     if (act === "copy" && h) {
-      try { await navigator.clipboard.writeText(h.quote); showToast("Copied."); } catch { showToast("Could not copy."); }
+      showToast((await copyText(h.quote)) ? "Copied." : "Could not copy.");
     } else if (act === "remove") {
+      if (h && h.sid) reading.del.push(h.sid);
       reading.marks[id] = (reading.marks[id] || []).filter(([a, z]) => !(a === s && z === en));
       reading.hl = reading.hl.filter(x => !(x.id === id && x.s === s && x.e === en));
-      saveReading(); renderLibrary(); showToast("Highlight removed.");
+      saveReading(); scheduleSync(); renderLibrary(); showToast("Highlight removed.");
     }
   });
+
+  // ---- Highlight sync: what you see always comes from this device first; the server copy follows you across devices. ----
+  // If the server has no /me/highlights route (or you are signed out) everything simply stays local.
+  let hlSync = true, hlBusy = false, hlTimer = 0;
+  const hlKey = (id, s, e) => `${id}:${s}:${e}`;
+  function addRange(list, s, e) { // adds [s, e] to a sorted list of ranges, merging anything it overlaps or touches
+    const next = [];
+    list.forEach(([a, b]) => { if (b < s || a > e) next.push([a, b]); else { s = Math.min(s, a); e = Math.max(e, b); } });
+    next.push([s, e]);
+    return next.sort((x, y) => x[0] - y[0]);
+  }
+  function scheduleSync() { clearTimeout(hlTimer); hlTimer = setTimeout(syncHighlights, 800); }
+  async function syncHighlights() {
+    if (!token || !currentUser || !hlSync || hlBusy) return;
+    hlBusy = true;
+    try {
+      for (const sid of [...reading.del]) { // 1) removals made here (even while offline)
+        try { await api(`/me/highlights/${sid}`, { method: "DELETE" }); } catch (e) { if (e.status !== 404) throw e; }
+        reading.del = reading.del.filter(x => x !== sid);
+      }
+      const remote = await api("/me/highlights"); // 2) bring in what other devices saved
+      const known = new Map(reading.hl.map(h => [hlKey(h.id, h.s, h.e), h]));
+      for (const r of remote) {
+        const id = String(r.blog_id), local = known.get(hlKey(id, r.start, r.end));
+        if (local) { local.sid = r.id; continue; }
+        reading.hl.push({ id, s: r.start, e: r.end, quote: r.quote, at: Date.parse(r.created_at) || Date.now(), title: r.title || "Untitled story", author: r.author || "", sid: r.id });
+        reading.marks[id] = addRange(reading.marks[id] || [], r.start, r.end);
+      }
+      for (const h of reading.hl.filter(x => !x.sid)) { // 3) send what only exists here
+        try {
+          const made = await api("/me/highlights", { method: "POST", body: JSON.stringify({ blog_id: Number(h.id), start: h.s, end: h.e, quote: h.quote }) });
+          h.sid = made.id;
+        } catch (e) { if (![404, 422].includes(e.status)) throw e; } // story deleted or invalid: keep it on this device only
+      }
+      saveReading();
+      if (!$("libraryPage").hidden) renderLibrary();
+    } catch (e) {
+      if (e.status === 404 || e.status === 405) hlSync = false; // the server has no highlight routes yet
+    } finally { hlBusy = false; }
+  }
+  window.addEventListener("online", scheduleSync);
+
+  // ---- Cover image: choose, preview, and upload when you publish ----
+  const COVER_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"], COVER_MAX = 5 * 1024 * 1024;
+  let coverFile = null, coverUrl = "", coverRemoved = false, coverPreviewUrl = "";
+  // The API returns covers as "/uploads/covers/xyz.webp", a path on the API server. Pages need the full address.
+  const assetUrl = (src) => (typeof src === "string" && src.startsWith("/") ? API_BASE + src : src);
+  function paintCover() {
+    const src = coverFile ? coverPreviewUrl : coverUrl && !coverRemoved ? assetUrl(coverUrl) : "";
+    $("coverPreview").hidden = !src; $("coverPick").hidden = !!src;
+    if (src) $("coverPreviewImg").src = src; else $("coverPreviewImg").removeAttribute("src");
+  }
+  function dropPreview() { if (coverPreviewUrl) URL.revokeObjectURL(coverPreviewUrl); coverPreviewUrl = ""; }
+  function resetCover() { dropPreview(); coverFile = null; coverUrl = ""; coverRemoved = false; $("coverFile").value = ""; paintCover(); }
+  function loadCoverForEdit(blog) { resetCover(); coverUrl = blog.cover_image || ""; paintCover(); }
+  function chooseCover(file) {
+    if (!file) return;
+    if (!COVER_TYPES.includes(file.type)) return showToast("Please choose a JPG, PNG, WebP or GIF image.");
+    if (file.size > COVER_MAX) return showToast("That image is over 5 MB. Please choose a smaller one.");
+    dropPreview(); coverFile = file; coverPreviewUrl = URL.createObjectURL(file); coverRemoved = false; paintCover();
+  }
+  function removeCover() { dropPreview(); coverFile = null; $("coverFile").value = ""; if (coverUrl) coverRemoved = true; paintCover(); }
+  $("coverPick").addEventListener("click", () => $("coverFile").click());
+  $("coverChange").addEventListener("click", () => $("coverFile").click());
+  $("coverFile").addEventListener("change", (e) => chooseCover(e.target.files && e.target.files[0]));
+  $("coverRemove").addEventListener("click", removeCover);
+  ["dragenter", "dragover"].forEach(t => $("editorCover").addEventListener(t, (e) => { e.preventDefault(); $("editorCover").classList.add("is-over"); }));
+  ["dragleave", "drop"].forEach(t => $("editorCover").addEventListener(t, () => $("editorCover").classList.remove("is-over")));
+  $("editorCover").addEventListener("drop", (e) => { e.preventDefault(); chooseCover(e.dataTransfer && e.dataTransfer.files[0]); });
 
   // Event bindings
   $("navLatest").addEventListener("click", async () => { showStories(); await refreshBlogs(); });
