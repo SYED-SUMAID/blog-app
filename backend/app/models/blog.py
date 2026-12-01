@@ -13,6 +13,8 @@ class Blog(SQLModel, table=True):
 
     category: str | None = Field(default=None, index=True)
 
+    cover_image: str | None = Field(default=None, max_length=500)
+
     author_id: int = Field(
         foreign_key="user.id",
         ondelete="CASCADE"

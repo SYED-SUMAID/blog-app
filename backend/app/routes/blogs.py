@@ -8,6 +8,7 @@ from sqlmodel import Session, func, select, text
 from app.database.connection import get_session
 from app.models.blog import Blog, Highlight
 from app.models.user import User
+from app.routes.uploads import remove_upload
 from app.schemas.blog import (
     BlogCreate, BlogResponse, BlogUpdate,
     CATEGORIES, CATEGORY_MARKER, normalize_category
@@ -34,6 +35,7 @@ BLOG_SQL = """
         b.title,
         b.content,
         b.category,
+        b.cover_image,
         b.author_id,
         b.created_at,
         u.name AS author_name
@@ -71,6 +73,7 @@ def create_blog(
         title=blog_data.title,
         content=blog_data.content,
         category=category,
+        cover_image=blog_data.cover_image,
         author_id=current_user.id
     )
 
@@ -83,6 +86,7 @@ def create_blog(
         "title": new_blog.title,
         "content": new_blog.content,
         "category": new_blog.category,
+        "cover_image": new_blog.cover_image,
         "author_id": new_blog.author_id,
         "author_name": current_user.name,
         "created_at": new_blog.created_at
@@ -189,8 +193,10 @@ def update_blog(
         )
 
     changes = blog_data.model_dump(exclude_unset=True)
+    old_cover = blog.cover_image
 
-    if not changes or any(v is None for v in changes.values()):
+    # cover_image may be null (that removes the cover); the other fields may not
+    if not changes or any(v is None for k, v in changes.items() if k != "cover_image"):
         raise HTTPException(
             status_code=422,
             detail="Provide a non-empty title and/or content"
@@ -203,11 +209,15 @@ def update_blog(
     session.commit()
     session.refresh(blog)
 
+    if old_cover and old_cover != blog.cover_image:
+        remove_upload(old_cover)
+
     return {
         "blog_id": blog.blog_id,
         "title": blog.title,
         "content": blog.content,
         "category": blog.category,
+        "cover_image": blog.cover_image,
         "author_id": blog.author_id,
         "author_name": current_user.name,
         "created_at": blog.created_at
@@ -233,8 +243,12 @@ def delete_blog(
             detail="You cannot delete another user's blog"
         )
 
+    cover = blog.cover_image
+
     session.delete(blog)
     session.commit()
+
+    remove_upload(cover)
 
     return {"message": "Blog deleted successfully"}
 
