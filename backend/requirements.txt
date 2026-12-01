@@ -12,7 +12,7 @@ python-dotenv
 
 pydantic[email]
 email-validator
-
+pillow
 # only used by seed_users.py / seed_blogs.py
 faker
 bcrypt
