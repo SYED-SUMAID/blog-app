@@ -99,18 +99,24 @@ def create_blog(
 #   /blogs?limit=8&skip=16            -> old style offset paging, still works
 #   /blogs?category=Technology        -> only stories in that category
 #   /blogs?q=word                     -> search title, story text, author name/username, category
+#   /blogs?author_id=3                -> only stories written by that writer (profile page)
 @router.get("/blogs", response_model=list[BlogResponse])
 def get_all_blogs(
     limit: int = Query(100, ge=1, le=200),
     skip: int = Query(0, ge=0),
     cursor: int | None = Query(None, ge=1),
     category: str | None = Query(None),
+    author_id: int | None = Query(None, ge=1),
     q: str | None = Query(None, max_length=100),
     session: Session = Depends(get_session)
 ):
 
     conditions = []
     params = {"limit": limit}
+
+    if author_id is not None:
+        conditions.append("b.author_id = :author_id")
+        params["author_id"] = author_id
 
     if category:
         try:

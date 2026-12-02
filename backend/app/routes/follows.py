@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import Session, select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlmodel import Session, func, select
 
 from app.database.connection import get_session
 from app.models.follow import Follow
@@ -9,6 +10,95 @@ from app.security.auth import get_current_user
 
 router = APIRouter()
 
+
+# ----------------------------------------------------------------------
+# Public profile data (no email, no password hash)
+# ----------------------------------------------------------------------
+
+class WriterSummary(BaseModel):
+    id: int
+    name: str
+    username: str
+    bio: str | None = None
+
+
+class FollowStats(BaseModel):
+    followers: int
+    following: int
+
+
+# Follower and following counts for one writer
+@router.get("/user/{user_id}/follow-stats", response_model=FollowStats)
+def get_follow_stats(
+    user_id: int,
+    session: Session = Depends(get_session)
+):
+
+    if not session.get(User, user_id):
+        raise HTTPException(status_code=404, detail="User not found")
+
+    followers = session.exec(
+        select(func.count()).select_from(Follow).where(
+            Follow.following_id == user_id
+        )
+    ).one()
+
+    following = session.exec(
+        select(func.count()).select_from(Follow).where(
+            Follow.follower_id == user_id
+        )
+    ).one()
+
+    return {"followers": followers, "following": following}
+
+
+# The people who follow this writer
+@router.get("/user/{user_id}/followers", response_model=list[WriterSummary])
+def get_followers(
+    user_id: int,
+    limit: int = Query(50, ge=1, le=200),
+    skip: int = Query(0, ge=0),
+    session: Session = Depends(get_session)
+):
+
+    if not session.get(User, user_id):
+        raise HTTPException(status_code=404, detail="User not found")
+
+    return session.exec(
+        select(User)
+        .join(Follow, Follow.follower_id == User.id)
+        .where(Follow.following_id == user_id)
+        .order_by(User.name, User.id)
+        .offset(skip)
+        .limit(limit)
+    ).all()
+
+
+# The people this writer follows
+@router.get("/user/{user_id}/following", response_model=list[WriterSummary])
+def get_following(
+    user_id: int,
+    limit: int = Query(50, ge=1, le=200),
+    skip: int = Query(0, ge=0),
+    session: Session = Depends(get_session)
+):
+
+    if not session.get(User, user_id):
+        raise HTTPException(status_code=404, detail="User not found")
+
+    return session.exec(
+        select(User)
+        .join(Follow, Follow.following_id == User.id)
+        .where(Follow.follower_id == user_id)
+        .order_by(User.name, User.id)
+        .offset(skip)
+        .limit(limit)
+    ).all()
+
+
+# ----------------------------------------------------------------------
+# Follow / unfollow (unchanged)
+# ----------------------------------------------------------------------
 
 # Follow another user
 @router.post("/user/{target_user_id}/follow")
