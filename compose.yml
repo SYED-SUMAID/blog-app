@@ -1,15 +1,13 @@
+
 services:
 
   # FastAPI Backend
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: sumaid06/blog-api:latest
 
     env_file:
       - .env
 
-    # NEW: run 3 backend containers
     deploy:
       replicas: 3
 
@@ -17,8 +15,6 @@ services:
       - "8000"
 
     volumes:
-      - ./backend:/app
-      # NEW: persistent storage for uploaded images (cover images)
       - uploads_data:/app/uploads
 
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -100,20 +96,13 @@ services:
 
   # Frontend Nginx Server
   frontend:
-    image: nginx:1.28-alpine
+    image: sumaid06/blog-web-app-frontend:v1
 
-    # CHANGED: container_name removed (a fixed name can't be used with 3 replicas)
-
-    # NEW: run 3 frontend containers
     deploy:
       replicas: 3
 
-    # CHANGED: port range so each replica gets its own host port (5500, 5501, 5502)
     ports:
       - "5500-5502:80"
-
-    volumes:
-      - ./frontend:/usr/share/nginx/html:ro
 
     networks:
       - blog-network
@@ -124,7 +113,6 @@ services:
 # Persistent Storage
 volumes:
   postgres_data:
-  # NEW: uploaded images survive rebuilds and container recreation
   uploads_data:
 
 
