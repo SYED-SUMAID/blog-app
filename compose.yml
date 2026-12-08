@@ -3,7 +3,7 @@ services:
 
   # FastAPI Backend
   backend:
-    image: sumaid06/blog-api:latest
+    image: ${DOCKER_USER:-sumaid06}/blog-api:${TAG:-latest}
 
     env_file:
       - .env
@@ -39,7 +39,6 @@ services:
 
     restart: unless-stopped
 
-
   # PostgreSQL Database
   db:
     image: postgres:17-alpine
@@ -71,7 +70,6 @@ services:
 
     restart: unless-stopped
 
-
   # Nginx Load Balancer
   load-balancer:
     image: nginx:1.28-alpine
@@ -93,8 +91,7 @@ services:
 
     restart: unless-stopped
 
-
-  # Frontend Nginx Server
+  # Frontend
   frontend:
     image: sumaid06/blog-web-app-frontend:v1
 
@@ -109,12 +106,10 @@ services:
 
     restart: unless-stopped
 
-
 # Persistent Storage
 volumes:
   postgres_data:
   uploads_data:
-
 
 # Shared Network
 networks:
