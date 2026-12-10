@@ -212,7 +212,7 @@
     $("latest-stories").hidden = true;
     $("libraryPage").hidden = true;
     setWriting(false);
-    if (navigate && (location.hash === "#stories" || location.hash === "#library")) {
+    if (navigate && /^#(stories$|library$|story-)/.test(location.hash)) {
       history.pushState({ journalPage: "home" }, "", location.pathname + location.search);
     }
     window.scrollTo({ top: 0, behavior: "auto" });

@@ -371,12 +371,8 @@ body { -webkit-font-smoothing: antialiased; }
 .app-btn.secondary:hover, .ghost-btn:hover { border-color: var(--line-strong); }
 #likeButton[aria-pressed="true"] { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
 
-/* hero: quiet drifting gradient glow */
+/* hero */
 .hero { position: relative; overflow: hidden; border-bottom-color: var(--border); isolation: isolate; }
-.hero::before, .hero::after { content: ""; position: absolute; z-index: -1; width: 46vw; max-width: 640px; aspect-ratio: 1; border-radius: 50%; filter: blur(90px); opacity: .55; pointer-events: none; }
-.hero::before { top: -30%; right: -6%; background: radial-gradient(circle, rgba(255, 210, 0, .9), transparent 65%); animation: drift 18s ease-in-out infinite alternate; }
-.hero::after { bottom: -45%; left: 22%; background: radial-gradient(circle, rgba(59, 130, 246, .75), transparent 65%); animation: drift 22s ease-in-out infinite alternate-reverse; }
-:root[data-theme="dark"] .hero::before, :root[data-theme="dark"] .hero::after { opacity: .28; }
 @keyframes drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-40px, 30px, 0) scale(1.15); } }
 .hero h1 { letter-spacing: -.045em; }
 .search { background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-2); padding: 6px 6px 6px 18px; }
