@@ -1,4 +1,3 @@
-
 services:
 
   # FastAPI Backend
@@ -93,7 +92,10 @@ services:
 
   # Frontend
   frontend:
-    image: sumaid06/blog-web-app-frontend:v1
+    build:
+      context: ./frontend
+      dockerfile: dockerfile
+    image: sumaid06/blog-web-app-frontend:v2
 
     deploy:
       replicas: 3
