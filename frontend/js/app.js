@@ -216,6 +216,7 @@
       history.pushState({ journalPage: "home" }, "", location.pathname + location.search);
     }
     window.scrollTo({ top: 0, behavior: "auto" });
+    loadHomeLatest();
   }
   async function refreshBlogs() {
     const grid = $("grid");
@@ -1277,6 +1278,53 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
   }
   initSiteFooter();
 
+  // ---- Home: a quiet preview of the latest stories (one lead story, then a short grid) ----
+  async function loadHomeLatest() {
+    const section = $("homeLatest"), box = $("homeFeed");
+    if (!section || !box) return;
+    try {
+      const data = await api("/blogs?limit=7");
+      const list = (Array.isArray(data) ? data : []).slice(0, 7);
+      if (!list.length) { section.hidden = true; return; }
+      const story = (blog, lead) => {
+        const id = Number(blogId(blog));
+        const rawTitle = plain(blog.title).trim();
+        const title = bidi(esc(rawTitle || "Untitled story"));
+        const body = withoutTitle(plain(storyText(blog)), rawTitle).replace(/\s+/g, " ");
+        const max = lead ? 240 : 130;
+        const excerpt = bidi(esc(body.length > max ? body.slice(0, max).replace(/\s+\S*$/, "") + "\u2026" : body));
+        const authorRaw = authorName(blog);
+        const minutes = Math.max(1, Math.ceil(storyText(blog).trim().split(/\s+/).filter(Boolean).length / 220));
+        const d = new Date(blog.created_at || blog.published_at || blog.date || "");
+        const when = isNaN(d) ? "" : d.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
+        const src = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
+        const media = src ? `<div class="story-media"><img src="${esc(assetUrl(src))}" alt="" loading="lazy" decoding="async"></div>` : "";
+        const by = [authorRaw ? esc(authorRaw) : "Journal member", when].filter(Boolean).join(" \u00b7 ");
+        return `<article class="story${lead ? " story--lead" : ""}${src ? " has-media" : ""}">
+          <div class="story-body">
+            <p class="story-meta"><span class="story-cat">${esc(categoryOf(blog))}</span><span>${minutes} min read</span></p>
+            <h3><button class="lnk" type="button" data-open-blog="${id}">${title}</button></h3>
+            ${excerpt ? `<p class="story-excerpt">${excerpt}</p>` : ""}
+            <p class="story-by">${by}</p>
+          </div>${media}
+        </article>`;
+      };
+      const rest = list.slice(1);
+      box.innerHTML = story(list[0], true) + (rest.length ? `<div class="story-grid">${rest.map(b => story(b, false)).join("")}</div>` : "");
+      section.hidden = false;
+    } catch (error) {
+      section.hidden = true; // no connection: the home page still works without the preview
+    }
+  }
+  $("homeFeed").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-open-blog]");
+    if (!button) return;
+    showStories({ query: searchTerm, navigate: false });
+    openArticle(button.getAttribute("data-open-blog"));
+  });
+  $("homeFeed").addEventListener("error", (e) => { if (e.target.tagName === "IMG") { const m = e.target.closest(".story-media"); if (m) { m.closest(".story").classList.remove("has-media"); m.remove(); } } }, true);
+  $("homeWrite").addEventListener("click", () => $("navWrite").click());
+
   // Initial session restoration. Blog content is fetched only when the stories
   // section is opened, so the artwork-led homepage stays exactly as designed.
   loadReading();
@@ -1284,5 +1332,6 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
   const initialStory = location.hash.match(/^#story-(.+)$/);
   if (location.hash === "#library") showLibrary({ navigate: false });
   else if (location.hash === "#stories" || initialStory) showStories({ navigate: false });
+  if (!initialStory && location.hash !== "#stories" && location.hash !== "#library") loadHomeLatest();
   loadMe().then(() => { if (initialStory) openArticle(initialStory[1]); else if (location.hash === "#stories") refreshBlogs(); });
 })();
