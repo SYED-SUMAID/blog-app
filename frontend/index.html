@@ -4,19 +4,34 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport"/>
 <title>Journal — Stories worth your time</title>
-<meta name="description" content="Journal: thoughtful stories and perspectives from a community of writers."/>
-<meta name="theme-color" content="#d6217e"/>
-<meta property="og:type" content="website"/><meta property="og:title" content="Journal — Stories worth your time"/><meta property="og:description" content="Thoughtful stories and perspectives from a community of writers."/>
+<meta name="description" content="Journal is a quiet place to read and write thoughtful stories on technology, history, religion, fashion, markets and everyday life."/>
+<meta name="robots" content="index, follow"/>
+<meta name="color-scheme" content="light dark"/>
+<meta name="theme-color" content="#faf8f5" media="(prefers-color-scheme: light)"/>
+<meta name="theme-color" content="#12100e" media="(prefers-color-scheme: dark)"/>
+<meta property="og:type" content="website"/>
+<meta property="og:site_name" content="Journal"/>
+<meta property="og:locale" content="en"/>
+<meta property="og:title" content="Journal — Stories worth your time"/>
+<meta property="og:description" content="A quiet place to read and write thoughtful stories."/>
 <meta name="twitter:card" content="summary"/>
-<meta name="journal-api-base" content=""/><!-- Set to your backend address when deploying, e.g. https://api.example.com -->
+<meta name="twitter:title" content="Journal — Stories worth your time"/>
+<meta name="twitter:description" content="A quiet place to read and write thoughtful stories."/>
+<!-- LAUNCH: once you have your domain, add these three lines (absolute URLs):
+<link rel="canonical" href="https://YOUR-DOMAIN/"/>
+<meta property="og:url" content="https://YOUR-DOMAIN/"/>
+<meta property="og:image" content="https://YOUR-DOMAIN/og-image.png"/>  (1200x630) and switch twitter:card to summary_large_image -->
+<!-- LAUNCH: set this to your backend address, e.g. https://api.your-domain.com (empty means same host on port 8000, which only suits local testing) -->
+<meta name="journal-api-base" content=""/>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d6217e'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' font-family='Georgia,serif' fill='%23ffffff'%3EJ%3C/text%3E%3C/svg%3E"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&amp;family=Noto+Naskh+Arabic:wght@500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&amp;family=Noto+Naskh+Arabic:wght@500&amp;display=swap" rel="stylesheet"/>
 <script>try{var t=localStorage.getItem("journal_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="css/style.css"/>
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
+<noscript><p class="noscript">Journal needs JavaScript to load stories. Please turn it on and refresh the page.</p></noscript>
 
 <header class="site-header">
 <div class="header-inner">
@@ -55,7 +70,7 @@
 <main id="content">
 <section class="hero" aria-labelledby="heroTitle">
 <div class="wrap hero-inner">
-<h1 id="heroTitle"><span>Stories</span> <span>worth your</span> <span>time.</span></h1>
+<h1 id="heroTitle"><span>Stories</span> <span>worth your</span> <span class="accent">time.</span></h1>
 <div class="hero-foot">
 <p class="lede">A blog about technology, history, religion, fashion, markets and everyday life.</p>
 <div class="hero-search">
@@ -76,6 +91,22 @@
 <li><button class="topic-row" type="button" data-topic="Lifestyle"><span class="t-name">Lifestyle</span></button></li>
 <li><button class="topic-row" type="button" data-topic="All"><span class="t-name">All stories</span></button></li>
 </ul>
+</div>
+</section>
+
+<section class="home-latest" id="homeLatest" hidden aria-labelledby="homeLatestTitle">
+<div class="wrap">
+<div class="section-head"><h2 id="homeLatestTitle">Latest stories</h2><button class="link-arrow" id="homeAll" type="button">All stories <span aria-hidden="true">&rarr;</span></button></div>
+<div class="home-feed" id="homeFeed"></div>
+</div>
+</section>
+
+<section class="cta-band" aria-labelledby="ctaTitle">
+<div class="wrap">
+<div class="cta-card">
+<h2 id="ctaTitle">Have something worth saying?</h2>
+<button class="app-btn" id="homeWrite" type="button">Write a story</button>
+</div>
 </div>
 </section>
 

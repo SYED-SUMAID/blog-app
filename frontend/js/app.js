@@ -1324,6 +1324,7 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
   });
   $("homeFeed").addEventListener("error", (e) => { if (e.target.tagName === "IMG") { const m = e.target.closest(".story-media"); if (m) { m.closest(".story").classList.remove("has-media"); m.remove(); } } }, true);
   $("homeWrite").addEventListener("click", () => $("navWrite").click());
+  if ($("homeAll")) $("homeAll").addEventListener("click", () => $("navLatest").click());
 
   // Initial session restoration. Blog content is fetched only when the stories
   // section is opened, so the artwork-led homepage stays exactly as designed.
