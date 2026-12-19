@@ -708,3 +708,53 @@ body.stories-page .home-latest, body.stories-page .cta-band { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .hero-inner, .link-arrow span, .topic-row { animation: none; transition: none; }
 }
+
+/* =====================================================================
+   Finishing touches
+   1. Masthead dateline   2. Hand-drawn underline that draws itself under "time."
+   3. Numbered story index with a hover slide + arrow   4. Staggered entrance
+   ===================================================================== */
+
+/* 1. dateline: a short rule, then today's date, like a newspaper masthead */
+.dateline { display: flex; align-items: center; gap: 14px; margin: 0 0 clamp(18px, 2.6vw, 28px); font: 500 12.5px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+.dateline::before { content: ""; width: 36px; height: 1px; background: var(--magenta); }
+.dateline:empty { display: none; }
+
+/* 2. the swash under "time." */
+.hero h1 .accent { position: relative; display: inline-block; }
+.swash { position: absolute; left: .02em; right: .02em; bottom: -.1em; width: calc(100% - .04em); height: .16em; overflow: visible; pointer-events: none; }
+.swash path { fill: none; stroke: var(--magenta); stroke-width: 3.2; stroke-linecap: round; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .9s cubic-bezier(.65, 0, .25, 1) .7s forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+/* 3. numbered index: 01, 02, 03 ... set in tabular figures */
+.home-feed { counter-reset: story; }
+.home-feed .story, .home-feed .story--lead { display: grid; grid-template-columns: clamp(40px, 6vw, 76px) minmax(0, 1fr); column-gap: 0; counter-increment: story; }
+.home-feed .story::before { content: counter(story, decimal-leading-zero); grid-column: 1; padding-top: 3px; font: 500 13px/1.4 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: .04em; color: var(--faint); transition: color .2s; }
+.home-feed .story-body { grid-column: 2; min-width: 0; }
+.home-feed .story h3 { transition: transform .25s cubic-bezier(.2, .7, .2, 1); }
+.home-feed .story::after { content: "\2192"; position: absolute; right: 0; top: 50%; font: 400 22px/1 var(--sans); color: var(--magenta); opacity: 0; transform: translate(-10px, -50%); transition: opacity .2s, transform .25s cubic-bezier(.2, .7, .2, 1); pointer-events: none; }
+@media (min-width: 601px) {
+  .home-feed .story:hover::before { color: var(--magenta); }
+  .home-feed .story:hover h3 { transform: translateX(6px); }
+  .home-feed .story:hover::after { opacity: 1; transform: translate(0, -50%); }
+}
+.home-feed .story:focus-within::before { color: var(--magenta); }
+@media (max-width: 600px) {
+  .home-feed .story, .home-feed .story--lead { grid-template-columns: 34px minmax(0, 1fr); }
+  .home-feed .story::after { display: none; }
+}
+
+/* 4. staggered entrance for the hero (replaces the single fade of the whole block) */
+.hero-inner { animation: none; }
+.hero-inner > .dateline, .hero-inner > h1, .hero-foot > * { opacity: 0; animation: settle .7s cubic-bezier(.2, .7, .2, 1) forwards; }
+.hero-inner > .dateline { animation-delay: .05s; }
+.hero-inner > h1 { animation-delay: .15s; }
+.hero-foot > .lede { animation-delay: .3s; }
+.hero-foot > .search { animation-delay: .4s; }
+.hero-foot > .topics, .hero-foot > ul, .hero-foot > nav { animation-delay: .5s; }
+
+/* reduced motion: show everything immediately, with the underline already drawn */
+@media (prefers-reduced-motion: reduce) {
+  .hero-inner > .dateline, .hero-inner > h1, .hero-foot > * { opacity: 1; }
+  .swash path { stroke-dashoffset: 0; }
+}

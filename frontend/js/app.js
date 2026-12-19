@@ -1325,6 +1325,11 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
   $("homeFeed").addEventListener("error", (e) => { if (e.target.tagName === "IMG") { const m = e.target.closest(".story-media"); if (m) { m.closest(".story").classList.remove("has-media"); m.remove(); } } }, true);
   $("homeWrite").addEventListener("click", () => $("navWrite").click());
   if ($("homeAll")) $("homeAll").addEventListener("click", () => $("navLatest").click());
+  // Masthead dateline above the home headline, e.g. "Saturday, 19 December 2026"
+  try {
+    const dl = $("dateline");
+    if (dl) dl.textContent = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+  } catch {}
 
   // Initial session restoration. Blog content is fetched only when the stories
   // section is opened, so the artwork-led homepage stays exactly as designed.
