@@ -1291,7 +1291,7 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
         const rawTitle = plain(blog.title).trim();
         const title = bidi(esc(rawTitle || "Untitled story"));
         const body = withoutTitle(plain(storyText(blog)), rawTitle).replace(/\s+/g, " ");
-        const max = lead ? 240 : 130;
+        const max = 170;
         const excerpt = bidi(esc(body.length > max ? body.slice(0, max).replace(/\s+\S*$/, "") + "\u2026" : body));
         const authorRaw = authorName(blog);
         const minutes = Math.max(1, Math.ceil(storyText(blog).trim().split(/\s+/).filter(Boolean).length / 220));
@@ -1299,8 +1299,8 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
         const when = isNaN(d) ? "" : d.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
         const src = blog.image_url || blog.cover_image || blog.image || blog.thumbnail || "";
         const media = src ? `<div class="story-media"><img src="${esc(assetUrl(src))}" alt="" loading="lazy" decoding="async"></div>` : "";
-        const by = [authorRaw ? esc(authorRaw) : "Journal member", when].filter(Boolean).join(" \u00b7 ");
-        return `<article class="story${lead ? " story--lead" : ""}${src ? " has-media" : ""}">
+        const by = `<span class="by-name">${authorRaw ? esc(authorRaw) : "Journal member"}</span>${when ? ` <span class="by-sep">\u00b7</span> <span class="by-date">${when}</span>` : ""}`;
+        return `<article class="story${src ? " has-media" : ""}">
           <div class="story-body">
             <p class="story-meta"><span class="story-cat">${esc(categoryOf(blog))}</span><span>${minutes} min read</span></p>
             <h3><button class="lnk" type="button" data-open-blog="${id}">${title}</button></h3>

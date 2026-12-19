@@ -758,3 +758,112 @@ body.stories-page .home-latest, body.stories-page .cta-band { display: none; }
   .hero-inner > .dateline, .hero-inner > h1, .hero-foot > * { opacity: 1; }
   .swash path { stroke-dashoffset: 0; }
 }
+
+/* =====================================================================
+   Readability pass — larger, darker, calmer text on laptops and desktops.
+   Hierarchy comes from size and weight, not from pale grey.
+   ===================================================================== */
+:root { --faint: #4b453d; --ink-2: #2a2620; }
+:root[data-theme="dark"] { --faint: #c2baae; --ink-2: #e3ddd3; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --faint: #c2baae; --ink-2: #e3ddd3; } }
+
+/* use the width of a big laptop screen */
+@media (min-width: 1500px) {
+  .wrap, .header-inner, .site-footer__panel, .hero-inner { max-width: 1320px; }
+}
+
+/* home: hero text */
+.dateline { font-size: 13.5px; color: var(--faint); }
+.hero .lede { font-size: clamp(19px, 1.7vw, 23px); line-height: 1.55; color: var(--ink); max-width: 46ch; }
+.hero .search input { font-size: 17px; }
+.topic-row .t-name { font-size: 18px; font-weight: 500; }
+.topic-row { color: var(--ink-2); }
+
+/* home: latest stories */
+.section-head h2 { font-size: clamp(30px, 3.4vw, 42px); }
+.link-arrow { font-size: 18px; font-weight: 600; color: var(--ink); }
+.home-feed .story, .home-feed .story--lead { padding: 30px 0; }
+.home-feed .story::before { font-size: 15px; color: var(--faint); padding-top: 4px; }
+.story-meta { font-size: 14px; font-weight: 600; letter-spacing: .06em; color: var(--faint); margin-bottom: 10px; }
+.story-cat { color: var(--faint); }
+.story h3 { font-size: clamp(25px, 2.7vw, 33px); line-height: 1.2; }
+.story--lead h3 { font-size: clamp(34px, 4.4vw, 52px); }
+.story-excerpt { font-size: clamp(18px, 1.5vw, 20px); line-height: 1.65; color: var(--ink-2); }
+.story-by { font-size: 16.5px; color: var(--ink-2); margin-top: 12px; }
+.cta-card h2 { font-size: clamp(26px, 3.2vw, 38px); }
+.cta-card .app-btn { font-size: 16.5px; padding: 12px 22px; }
+
+/* stories page */
+.card h3 { font-size: clamp(24px, 2.4vw, 29px); line-height: 1.22; }
+.card p { font-size: 18px; line-height: 1.65; color: var(--ink-2); }
+.card-author { font-size: 16px; color: var(--ink-2); }
+.card-author small { font-size: 15px; color: var(--faint); }
+.card-foot { font-size: 15px; color: var(--faint); }
+.rail-link, .side-topics button { font-size: 16.5px; }
+.writers, .writers a, .writers button { font-size: 16px; }
+.stories-room .head h2, .lib-room .head h2 { font-size: clamp(34px, 3.8vw, 46px); }
+
+/* article page: comfortable long-form reading */
+.article-title { font-size: clamp(38px, 5vw, 60px); }
+.article-kicker { font-size: 15.5px; color: var(--ink-2); }
+.article-byline { font-size: 17px; color: var(--ink-2); }
+.article-body { font-size: 21px; line-height: 1.8; color: var(--ink); }
+
+/* library */
+.lib-item h3 { font-size: clamp(21px, 2.3vw, 25px); }
+
+/* footer */
+.site-footer a, .site-footer button, .site-footer p { font-size: 15.5px; }
+.site-footer { color: var(--ink-2); }
+
+@media (max-width: 600px) {
+  .story-meta { font-size: 13px; }
+  .story-by { font-size: 15.5px; }
+  .story-excerpt { font-size: 17.5px; }
+  .card p { font-size: 17px; }
+  .article-body { font-size: 19.5px; }
+}
+@media (min-width: 1500px) {
+  .stories-room { grid-template-columns: 210px minmax(0, 880px) 290px; }
+}
+
+/* =====================================================================
+   Even list + colour hierarchy (no featured story; every part has its own tone)
+   ===================================================================== */
+:root { --accent-text: #b3195f; --muted: #5c554c; --text-soft: #3a342d; }
+:root[data-theme="dark"] { --accent-text: #ff8fc4; --muted: #a39b8f; --text-soft: #cfc8bc; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --accent-text: #ff8fc4; --muted: #a39b8f; --text-soft: #cfc8bc; } }
+
+/* every story looks the same, with the same short excerpt */
+.home-feed .story h3, .home-feed .story--lead h3 { font-size: clamp(25px, 2.7vw, 33px); line-height: 1.2; letter-spacing: -.015em; }
+.story-excerpt, .story--lead .story-excerpt { display: -webkit-box; -webkit-line-clamp: 2; font-size: clamp(18px, 1.5vw, 20px); }
+
+/* home list: category in colour, the rest in calm greys */
+.story-meta { color: var(--muted); }
+.story-cat { color: var(--accent-text); font-weight: 700; }
+.story h3, .story .lnk { color: var(--ink); }
+.story-excerpt { color: var(--text-soft); }
+.story-by { color: var(--muted); }
+.story-by .by-name { color: var(--ink); font-weight: 600; }
+.home-feed .story::before { color: var(--muted); }
+
+/* stories page: title brightest, then author, excerpt, then date and reading time */
+.card h3, .card .lnk { color: var(--ink); }
+.card p { color: var(--text-soft); }
+.card-author { color: var(--ink); }
+.card-author b { color: var(--ink); font-weight: 700; }
+.card-author small { color: var(--muted); }
+.card-foot { color: var(--muted); }
+.card-foot .tagc { color: var(--accent-text); font-weight: 700; }
+.writers .w-name { color: var(--ink); }
+.writers .w-count { color: var(--muted); }
+.rail-link { color: var(--text-soft); }
+.rail-link[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
+.lib-item h3, .lib-item h3 button { color: var(--ink); }
+
+/* hover: a thicker pink underline and a bigger arrow */
+.story .lnk:hover, .story .lnk:focus-visible, .card .lnk:hover, .card .lnk:focus-visible, .lib-item h3 button:hover, .lib-item h3 button:focus-visible, .topic-row:hover, .topic-row:focus-visible {
+  text-decoration-line: underline; text-decoration-color: var(--magenta); text-decoration-thickness: 4px; text-underline-offset: 8px; text-decoration-skip-ink: none;
+}
+.lib-item h3 button:hover { color: var(--ink); }
+.home-feed .story::after { right: 2px; font: 500 36px/1 var(--sans); }
