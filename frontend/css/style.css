@@ -698,6 +698,9 @@ mark.hl.hl-flash { animation: hlflash 1.6s ease-out; }
 .cta-card .app-btn { background: var(--magenta); border-color: var(--magenta); color: #fff; }
 .cta-card .app-btn:hover { background: var(--magenta-deep); border-color: var(--magenta-deep); opacity: 1; }
 
+/* the home-only sections must disappear whenever another page (stories, library, article, editor) is open */
+body.stories-page .home-latest, body.stories-page .cta-band { display: none; }
+
 /* serif titles in the stories list for consistency */
 .card h3, .stories-room .head h2, .lib-room .head h2 { font-family: var(--serif); font-weight: 500; letter-spacing: -.02em; }
 .stories-room .head h2, .lib-room .head h2 { font-size: clamp(30px, 3.4vw, 40px); }
