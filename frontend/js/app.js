@@ -314,7 +314,7 @@
           <div class="card-author"><span class="av" aria-hidden="true">${initial}</span><b>${author}</b>${when ? `<small>${when}</small>` : ""}</div>
           <h3><button class="lnk" type="button" data-open-blog="${id}">${title}</button></h3>
           <p>${excerpt}</p>
-          <div class="card-foot"><span class="tagc">${cat}</span><span>${minutes} min read</span>${readState}</div>
+          <div class="card-foot"><span class="tagc" data-cat="${cat}">${cat}</span><span>${minutes} min read</span>${readState}</div>
         </div>${media}
       </article>`;
     };
@@ -1282,9 +1282,22 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
   async function loadHomeLatest() {
     const section = $("homeLatest"), box = $("homeFeed");
     if (!section || !box) return;
+    const renderFloat = (items) => {
+      const stage = $("floatCards");
+      if (!stage) return;
+      stage.innerHTML = items.slice(0, 3).map((blog, i) => {
+        const id = Number(blogId(blog));
+        const title = bidi(esc(plain(blog.title).trim() || "Untitled story"));
+        const author = authorName(blog) || "Journal member";
+        const cat = esc(categoryOf(blog));
+        const minutes = Math.max(1, Math.ceil(storyText(blog).trim().split(/\s+/).filter(Boolean).length / 220));
+        return `<button type="button" class="fcard fcard--${i + 1}" data-cat="${cat}" data-open-blog="${id}"><span class="fcard-chip"><i></i>${cat}</span><span class="fcard-title">${title}</span><span class="fcard-meta"><span class="fcard-av" aria-hidden="true">${esc(author.charAt(0).toUpperCase())}</span><span>${esc(author)}</span><span class="fcard-dot">\u00b7</span><span>${minutes} min read</span></span></button>`;
+      }).join("");
+    };
     try {
       const data = await api("/blogs?limit=7");
       const list = (Array.isArray(data) ? data : []).slice(0, 7);
+      renderFloat(list);
       if (!list.length) { section.hidden = true; return; }
       const story = (blog, lead) => {
         const id = Number(blogId(blog));
@@ -1302,7 +1315,7 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
         const by = `<span class="by-name">${authorRaw ? esc(authorRaw) : "Journal member"}</span>${when ? ` <span class="by-sep">\u00b7</span> <span class="by-date">${when}</span>` : ""}`;
         return `<article class="story${src ? " has-media" : ""}">
           <div class="story-body">
-            <p class="story-meta"><span class="story-cat">${esc(categoryOf(blog))}</span><span>${minutes} min read</span></p>
+            <p class="story-meta"><span class="story-cat" data-cat="${esc(categoryOf(blog))}">${esc(categoryOf(blog))}</span><span>${minutes} min read</span></p>
             <h3><button class="lnk" type="button" data-open-blog="${id}">${title}</button></h3>
             ${excerpt ? `<p class="story-excerpt">${excerpt}</p>` : ""}
             <p class="story-by">${by}</p>
@@ -1317,6 +1330,12 @@ ${content}`, category, ...(cover !== undefined ? { cover_image: cover } : {}) })
     }
   }
   $("homeFeed").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-open-blog]");
+    if (!button) return;
+    showStories({ query: searchTerm, navigate: false });
+    openArticle(button.getAttribute("data-open-blog"));
+  });
+  if ($("floatCards")) $("floatCards").addEventListener("click", (e) => {
     const button = e.target.closest("[data-open-blog]");
     if (!button) return;
     showStories({ query: searchTerm, navigate: false });
