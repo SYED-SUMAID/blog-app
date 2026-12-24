@@ -3,12 +3,9 @@
 A full-stack blog application built with FastAPI, PostgreSQL and JavaScript.
 
 ## Preview
-<<<<<<< HEAD
 
 ![Blog Web App](blog-web-app-home.png)
-=======
-![alt text](blog-web-app-home.png)g
->>>>>>> 1538cf4 (added files)
+
 
 ## About
 
